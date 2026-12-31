@@ -1,0 +1,1169 @@
+<!DOCTYPE html>
+<html lang="en" class="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>BigBang Journal | Trading Analytics & Margin Lab</title>
+  <!-- Tailwind CSS -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  <!-- Google Fonts: Archivo Black, Montserrat, Cinzel -->
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Archivo+Black&family=Cinzel:wght@600;700&family=Montserrat:wght@300;400;500;600;700&display=swap" rel="stylesheet" />
+  <!-- Chart.js -->
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
+  <!-- Lucide Icons -->
+  <script src="https://unpkg.com/lucide@latest"></script>
+  <!-- Three.js & Vanta.js (Interactive Space/Constellation Background for Login) -->
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r134/three.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/vanta@latest/dist/vanta.net.min.js"></script>
+  <!-- Supabase JS Client -->
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+  <link rel="stylesheet" href="css/styles.css" />
+</head>
+<body class="bg-[#09090B] text-zinc-100 antialiased selection:bg-[#FFD700] selection:text-black">
+  <!-- LOGIN OVERLAY (Owner Auth) -->
+  <div id="authOverlay" class="fixed inset-0 z-[100] bg-[#050508] flex items-center justify-center p-4 hidden overflow-hidden">
+    <div id="vantaLoginBg" class="absolute inset-0 z-0 pointer-events-auto"></div>
+    <div class="absolute inset-0 z-[1] bg-[radial-gradient(circle_at_center,rgba(255,215,0,0.06)_0%,rgba(5,5,8,0.45)_60%,rgba(5,5,8,0.85)_100%)] pointer-events-none"></div>
+    <div class="relative z-10 w-full max-w-md bg-[#121216]/80 backdrop-blur-xl border border-zinc-700/70 rounded-2xl p-8 shadow-[0_0_50px_rgba(0,0,0,0.85),0_0_30px_rgba(255,215,0,0.08)]">
+      <div class="flex items-center gap-3 mb-6">
+        <div class="w-10 h-10 rounded-xl bg-[#FFD700]/15 border border-[#FFD700]/40 flex items-center justify-center">
+          <i data-lucide="shield-check" class="w-5 h-5 text-[#FFD700]"></i>
+        </div>
+        <div>
+          <h1 class="font-display text-xl text-white tracking-wide">BIGBANG JOURNAL</h1>
+          <p class="text-[11px] uppercase tracking-[0.18em] text-[#FFD700]">Private Cloud Vault</p>
+        </div>
+      </div>
+      <p class="text-xs text-zinc-400 mb-6">Sign in with your owner credentials to view and manage your trades, prop firm expenses, and share links.</p>
+      <form id="authForm" class="space-y-4">
+        <div>
+          <label class="block text-[11px] uppercase tracking-wider text-zinc-400 mb-1.5">Email</label>
+          <input id="authEmail" type="email" required placeholder="you@example.com" class="w-full bg-[#09090B] border border-zinc-800 rounded-xl px-3.5 py-2.5 text-sm text-white focus:outline-none focus:border-[#FFD700]" />
+        </div>
+        <div>
+          <label class="block text-[11px] uppercase tracking-wider text-zinc-400 mb-1.5">Password</label>
+          <input id="authPassword" type="password" required placeholder="••••••••" class="w-full bg-[#09090B] border border-zinc-800 rounded-xl px-3.5 py-2.5 text-sm text-white focus:outline-none focus:border-[#FFD700]" />
+        </div>
+        <div id="authError" class="hidden text-xs text-red-400 bg-red-500/10 border border-red-500/30 rounded-lg px-3 py-2"></div>
+        <button id="authSubmitBtn" type="submit" class="w-full bg-[#FFD700] hover:bg-[#e6c200] text-black font-bold text-sm py-2.5 rounded-xl transition flex items-center justify-center gap-2">
+          <span>Sign In to Vault</span>
+        </button>
+      </form>
+      <p class="text-[11px] text-zinc-500 mt-6 text-center">Read-only visitors should open a shared link provided by the owner.</p>
+    </div>
+  </div>
+
+  <!-- READ-ONLY BANNER -->
+  <div id="readonlyBanner" class="hidden readonly-banner px-4 py-2 text-xs text-zinc-200 flex items-center justify-between sticky top-0 z-40">
+    <div class="flex items-center gap-2">
+      <span class="px-2 py-0.5 rounded bg-[#FFD700]/20 text-[#FFD700] font-bold uppercase text-[10px] tracking-wider">Read-Only</span>
+      <span id="readonlyLabel">Shared Performance View</span>
+    </div>
+    <span class="text-[11px] text-zinc-400">Verified via Supabase Cloud</span>
+  </div>
+
+  <div class="min-h-screen flex flex-col lg:flex-row">
+    <!-- Sidebar Navigation -->
+    <aside class="w-full lg:w-64 bg-[#0D0D10] border-b lg:border-b-0 lg:border-r border-zinc-800/80 flex flex-col shrink-0 sticky top-0 lg:h-screen z-30">
+      <div class="p-5 flex items-center justify-between lg:justify-start gap-3 border-b border-zinc-800/70">
+        <div class="flex items-center gap-3">
+          <div class="w-10 h-10 rounded-xl bg-gradient-to-br from-[#FFD700] to-[#B8860B] flex items-center justify-center shadow-[0_0_20px_rgba(255,215,0,0.25)]">
+            <i data-lucide="zap" class="w-5 h-5 text-black fill-black"></i>
+          </div>
+          <div>
+            <h1 class="font-display text-lg tracking-wider text-white leading-none">BIG<span class="text-[#FFD700]">BANG</span></h1>
+            <p class="text-[10px] tracking-[0.22em] text-zinc-400 uppercase mt-1 font-medium">Trading Journal</p>
+          </div>
+        </div>
+        <button id="mobileMenuBtn" class="lg:hidden p-2 rounded-lg border border-zinc-800 text-zinc-300 hover:border-[#FFD700] hover:text-[#FFD700] transition">
+          <i data-lucide="menu" class="w-5 h-5"></i>
+        </button>
+      </div>
+
+      <div id="sidebarContent" class="hidden lg:flex flex-col flex-1 overflow-y-auto p-4 gap-6">
+        <!-- Year Selector with Edit / Add Icon -->
+        <div class="bg-[#121216] border border-zinc-800/80 rounded-xl p-3">
+          <div class="flex items-center justify-between mb-2">
+            <span class="text-[10px] uppercase tracking-[0.18em] text-zinc-400 font-semibold">Trading Year</span>
+            <button id="editYearsBtn" title="Add or Manage Years" class="inline-flex items-center gap-1 text-[11px] font-medium text-[#FFD700] hover:text-yellow-300 transition px-1.5 py-0.5 rounded hover:bg-[#FFD700]/10">
+              <i data-lucide="square-pen" class="w-3.5 h-3.5"></i>
+              <span>Edit</span>
+            </button>
+          </div>
+          <select id="yearSelect" class="w-full bg-[#09090B] border border-zinc-700/80 rounded-lg px-3 py-2 text-sm font-semibold text-[#FFD700] focus:outline-none focus:border-[#FFD700] cursor-pointer"></select>
+        </div>
+
+        <!-- Main Navigation -->
+        <nav class="space-y-1">
+          <p class="text-[10px] uppercase tracking-[0.18em] text-zinc-500 font-semibold px-3 mb-2">Workspace</p>
+          <button data-view="dashboard" class="nav-btn active w-full flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm font-medium transition">
+            <i data-lucide="layout-dashboard" class="w-4 h-4"></i>
+            <span>Monthly Dashboard</span>
+          </button>
+          <button data-view="journal" class="nav-btn w-full flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm font-medium transition">
+            <i data-lucide="book-open" class="w-4 h-4"></i>
+            <span>Trade Journal</span>
+          </button>
+          <button data-view="yearly" class="nav-btn w-full flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm font-medium transition">
+            <i data-lucide="calendar-range" class="w-4 h-4"></i>
+            <span>Yearly Overview</span>
+          </button>
+          <button data-view="marginlab" class="nav-btn w-full flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm font-medium transition">
+            <i data-lucide="calculator" class="w-4 h-4"></i>
+            <span>Margin Lab</span>
+            <span class="ml-auto text-[9px] font-bold uppercase px-1.5 py-0.5 rounded bg-[#FFD700]/15 text-[#FFD700] border border-[#FFD700]/30">Pro</span>
+          </button>
+          <button data-view="propfirms" class="nav-btn w-full flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm font-medium transition">
+            <i data-lucide="wallet" class="w-4 h-4"></i>
+            <span>Prop Firms & Proofs</span>
+          </button>
+          <button data-view="share" class="owner-only nav-btn w-full flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm font-medium transition">
+            <i data-lucide="share-2" class="w-4 h-4"></i>
+            <span>Share Links</span>
+          </button>
+          <button data-view="settings" class="owner-only nav-btn w-full flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm font-medium transition">
+            <i data-lucide="sliders" class="w-4 h-4"></i>
+            <span>Account & Backup</span>
+          </button>
+          <button id="cloudLogoutBtn" type="button" class="owner-only w-full flex items-center gap-3 px-3 py-2 rounded-lg text-xs font-medium text-zinc-400 hover:text-red-400 hover:bg-red-500/10 transition mt-2">
+            <i data-lucide="log-out" class="w-4 h-4"></i>
+            <span>Sign Out</span>
+          </button>
+        </nav>
+
+        <!-- Month Selector Grid -->
+        <div>
+          <div class="flex items-center justify-between px-1 mb-2">
+            <p class="text-[10px] uppercase tracking-[0.18em] text-zinc-500 font-semibold">Months (<span id="sidebarYearLabel">2026</span>)</p>
+          </div>
+          <div id="monthGrid" class="grid grid-cols-3 gap-1.5"></div>
+        </div>
+
+        <!-- Quick Actions -->
+        <div class="mt-auto pt-4 border-t border-zinc-800/80 space-y-2">
+          <button id="openNewTradeBtn" class="w-full py-2.5 px-4 rounded-lg bg-[#FFD700] hover:bg-yellow-400 text-black font-bold text-sm flex items-center justify-center gap-2 transition shadow-[0_0_20px_rgba(255,215,0,0.2)]">
+            <i data-lucide="plus-circle" class="w-4 h-4"></i>
+            <span>Log New Trade</span>
+          </button>
+          <p class="text-[10px] text-center text-zinc-500">Auto-saved locally &bull; Ready for Vercel</p>
+        </div>
+      </div>
+    </aside>
+
+    <!-- Main Content -->
+    <main class="flex-1 min-w-0 flex flex-col">
+      <!-- Top Header -->
+      <header class="sticky top-0 z-20 bg-[#09090B]/90 backdrop-blur-md border-b border-zinc-800/80 px-4 sm:px-6 lg:px-8 py-4 flex flex-wrap items-center justify-between gap-4">
+        <div>
+          <h2 id="pageTitle" class="font-display text-xl sm:text-2xl tracking-wide text-white">December 2026 Dashboard</h2>
+          <p id="pageSubtitle" class="text-xs text-zinc-400 mt-0.5">BigBang Performance Analytics &amp; Prop Firm Tracker</p>
+        </div>
+        <div class="flex items-center gap-3">
+          <div class="hidden sm:flex items-center gap-2 bg-[#121216] border border-zinc-800 rounded-lg px-3 py-1.5">
+            <span class="w-2 h-2 rounded-full bg-emerald-400 animate-pulse"></span>
+            <span class="text-xs text-zinc-400">Account:</span>
+            <span id="headerAccountSize" class="text-xs font-bold text-[#FFD700]">$40,000.00</span>
+          </div>
+          <button id="headerAddTradeBtn" class="px-3.5 py-2 rounded-lg bg-[#FFD700] hover:bg-yellow-400 text-black font-semibold text-xs sm:text-sm flex items-center gap-1.5 transition">
+            <i data-lucide="plus" class="w-4 h-4"></i>
+            <span>Add Trade</span>
+          </button>
+        </div>
+      </header>
+
+      <!-- Views Container -->
+      <div class="flex-1 p-4 sm:p-6 lg:p-8 space-y-6 max-w-[1600px] w-full mx-auto">
+
+        <!-- VIEW: MONTHLY DASHBOARD -->
+        <section id="view-dashboard" class="space-y-6">
+          <div id="dashboardKpis" class="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4"></div>
+
+          <div class="grid grid-cols-1 xl:grid-cols-3 gap-6">
+            <div class="xl:col-span-2 bg-[#121216] border border-zinc-800/80 rounded-2xl p-5">
+              <div class="flex items-center justify-between mb-4">
+                <div>
+                  <h3 class="text-sm font-semibold text-white">Cumulative Equity Curve</h3>
+                  <p class="text-xs text-zinc-400">Running net P&amp;L across trades in the selected month</p>
+                </div>
+                <span class="text-[11px] font-semibold px-2.5 py-1 rounded-full bg-[#FFD700]/10 text-[#FFD700] border border-[#FFD700]/30" id="equityBadge">Net: $0.00</span>
+              </div>
+              <div class="h-72 relative">
+                <canvas id="equityChart"></canvas>
+              </div>
+            </div>
+
+            <div class="bg-[#121216] border border-zinc-800/80 rounded-2xl p-5 flex flex-col">
+              <div class="mb-4">
+                <h3 class="text-sm font-semibold text-white">Long vs Short Split</h3>
+                <p class="text-xs text-zinc-400">Execution count &amp; net direction bias</p>
+              </div>
+              <div class="h-52 relative flex-1 flex items-center justify-center">
+                <canvas id="directionChart"></canvas>
+              </div>
+              <div id="directionStats" class="grid grid-cols-2 gap-3 mt-4 pt-4 border-t border-zinc-800/80"></div>
+            </div>
+          </div>
+
+          <div class="grid grid-cols-1 xl:grid-cols-3 gap-6">
+            <div class="xl:col-span-2 bg-[#121216] border border-zinc-800/80 rounded-2xl p-5">
+              <div class="mb-4">
+                <h3 class="text-sm font-semibold text-white">Per-Trade P&amp;L Performance</h3>
+                <p class="text-xs text-zinc-400">Individual trade outcome distribution</p>
+              </div>
+              <div class="h-64 relative">
+                <canvas id="tradePnlChart"></canvas>
+              </div>
+            </div>
+
+            <div class="bg-[#121216] border border-zinc-800/80 rounded-2xl p-5">
+              <h3 class="text-sm font-semibold text-white mb-1">Prop Firm Progress</h3>
+              <p class="text-xs text-zinc-400 mb-4">Targets &amp; risk guardrails</p>
+              <div id="propProgressPanel" class="space-y-4"></div>
+            </div>
+          </div>
+
+          <div class="grid grid-cols-1 lg:grid-cols-3 gap-6">
+            <div class="bg-[#121216] border border-zinc-800/80 rounded-2xl p-5 overflow-x-auto">
+              <h3 class="text-sm font-semibold text-white mb-3">Setup Performance</h3>
+              <table class="w-full text-xs">
+                <thead>
+                  <tr class="text-zinc-500 border-b border-zinc-800 text-left">
+                    <th class="pb-2">Setup</th>
+                    <th class="pb-2 text-right">Trades</th>
+                    <th class="pb-2 text-right">Win%</th>
+                    <th class="pb-2 text-right">P&amp;L</th>
+                  </tr>
+                </thead>
+                <tbody id="setupBreakdownBody" class="divide-y divide-zinc-800/60"></tbody>
+              </table>
+            </div>
+
+            <div class="bg-[#121216] border border-zinc-800/80 rounded-2xl p-5 overflow-x-auto">
+              <h3 class="text-sm font-semibold text-white mb-3">Market Conditions</h3>
+              <table class="w-full text-xs">
+                <thead>
+                  <tr class="text-zinc-500 border-b border-zinc-800 text-left">
+                    <th class="pb-2">Condition</th>
+                    <th class="pb-2 text-right">Trades</th>
+                    <th class="pb-2 text-right">Win%</th>
+                    <th class="pb-2 text-right">P&amp;L</th>
+                  </tr>
+                </thead>
+                <tbody id="marketBreakdownBody" class="divide-y divide-zinc-800/60"></tbody>
+              </table>
+            </div>
+
+            <div class="bg-[#121216] border border-zinc-800/80 rounded-2xl p-5 overflow-x-auto">
+              <h3 class="text-sm font-semibold text-white mb-3">Mistake Frequency</h3>
+              <table class="w-full text-xs">
+                <thead>
+                  <tr class="text-zinc-500 border-b border-zinc-800 text-left">
+                    <th class="pb-2">Mistake Type</th>
+                    <th class="pb-2 text-right">Count</th>
+                    <th class="pb-2 text-right">Impact</th>
+                  </tr>
+                </thead>
+                <tbody id="mistakeBreakdownBody" class="divide-y divide-zinc-800/60"></tbody>
+              </table>
+            </div>
+          </div>
+        </section>
+
+        <!-- VIEW: TRADE JOURNAL -->
+        <section id="view-journal" class="hidden space-y-5">
+          <div class="bg-[#121216] border border-zinc-800/80 rounded-2xl p-4 flex flex-wrap items-center justify-between gap-3">
+            <div class="flex flex-wrap items-center gap-3 flex-1 min-w-[240px]">
+              <div class="relative flex-1 min-w-[180px] max-w-xs">
+                <i data-lucide="search" class="w-4 h-4 text-zinc-500 absolute left-3 top-1/2 -translate-y-1/2"></i>
+                <input id="searchTradesInput" type="text" placeholder="Search pair, setup, reason..." class="w-full bg-[#09090B] border border-zinc-700/80 rounded-lg pl-9 pr-3 py-2 text-xs text-white focus:outline-none focus:border-[#FFD700]" />
+              </div>
+              <select id="filterDirection" class="bg-[#09090B] border border-zinc-700/80 rounded-lg px-3 py-2 text-xs text-zinc-200 focus:outline-none focus:border-[#FFD700]">
+                <option value="ALL">All Directions</option>
+                <option value="LONG">Long Only</option>
+                <option value="SHORT">Short Only</option>
+              </select>
+              <select id="filterResult" class="bg-[#09090B] border border-zinc-700/80 rounded-lg px-3 py-2 text-xs text-zinc-200 focus:outline-none focus:border-[#FFD700]">
+                <option value="ALL">All Results</option>
+                <option value="WIN">Winners</option>
+                <option value="LOSS">Losers</option>
+              </select>
+            </div>
+            <button id="exportCsvBtn" class="px-3 py-2 rounded-lg border border-zinc-700 hover:border-[#FFD700] text-xs font-medium text-zinc-200 hover:text-[#FFD700] flex items-center gap-1.5 transition">
+              <i data-lucide="download" class="w-3.5 h-3.5"></i>
+              <span>Export Month CSV</span>
+            </button>
+          </div>
+
+          <div class="bg-[#121216] border border-zinc-800/80 rounded-2xl overflow-hidden">
+            <div class="overflow-x-auto">
+              <table class="w-full text-xs text-left">
+                <thead class="bg-[#17171C] text-zinc-400 uppercase tracking-wider text-[10px] border-b border-zinc-800">
+                  <tr>
+                    <th class="px-4 py-3">#</th>
+                    <th class="px-4 py-3">Date</th>
+                    <th class="px-4 py-3">Dir</th>
+                    <th class="px-4 py-3">Pair</th>
+                    <th class="px-4 py-3">Risk ($)</th>
+                    <th class="px-4 py-3">Lot</th>
+                    <th class="px-4 py-3">Grade</th>
+                    <th class="px-4 py-3">P&amp;L ($)</th>
+                    <th class="px-4 py-3">Actual R</th>
+                    <th class="px-4 py-3">Setup</th>
+                    <th class="px-4 py-3">Mistake</th>
+                    <th class="px-4 py-3 text-right">Actions</th>
+                  </tr>
+                </thead>
+                <tbody id="tradesTableBody" class="divide-y divide-zinc-800/60"></tbody>
+              </table>
+            </div>
+          </div>
+        </section>
+
+        <!-- VIEW: YEARLY OVERVIEW -->
+        <section id="view-yearly" class="hidden space-y-6">
+          <div class="flex flex-wrap items-center justify-between gap-4 bg-[#121216] border border-zinc-800/80 rounded-2xl p-5">
+            <div>
+              <h3 class="text-base font-bold text-white flex items-center gap-2">
+                <span>Annual Performance Summary &mdash; <span id="yearlyTitleYear" class="text-[#FFD700]">2026</span></span>
+              </h3>
+              <p class="text-xs text-zinc-400 mt-0.5">All 12 months aggregated. Click any month card to jump straight into its dashboard.</p>
+            </div>
+            <button id="manageYearsBtnTop" class="px-3.5 py-2 rounded-lg bg-[#FFD700]/10 border border-[#FFD700]/40 text-[#FFD700] hover:bg-[#FFD700] hover:text-black text-xs font-semibold flex items-center gap-1.5 transition">
+              <i data-lucide="square-pen" class="w-4 h-4"></i>
+              <span>Add / Edit Years</span>
+            </button>
+          </div>
+
+          <div id="yearlyKpis" class="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4"></div>
+
+          <div class="bg-[#121216] border border-zinc-800/80 rounded-2xl p-5">
+            <h3 class="text-sm font-semibold text-white mb-4">Monthly Net P&amp;L Comparison</h3>
+            <div class="h-72 relative">
+              <canvas id="yearlyBarChart"></canvas>
+            </div>
+          </div>
+
+          <div id="yearlyMonthsGrid" class="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 xl:grid-cols-4 gap-4"></div>
+        </section>
+
+        <!-- VIEW: MARGIN LAB (DUAL MODE: MT5 FOREX/PROP FIRM vs CRYPTO EXCHANGE) -->
+        <section id="view-marginlab" class="hidden space-y-6">
+          <!-- Header & Mode Toggle Bar -->
+          <div class="bg-[#121216] border border-[#FFD700]/30 rounded-2xl p-5 flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+            <div class="flex items-center gap-3">
+              <div class="w-11 h-11 rounded-xl bg-[#FFD700]/15 border border-[#FFD700]/40 flex items-center justify-center text-[#FFD700] shrink-0">
+                <i data-lucide="calculator" class="w-5 h-5"></i>
+              </div>
+              <div>
+                <h3 class="text-lg font-display tracking-wide text-white">MARGIN <span class="text-[#FFD700]">LAB</span></h3>
+                <p id="mlModeSubtitle" class="text-xs text-zinc-400">BTC Prop Firm / MT5 Lot Size &amp; Margin Health Engine</p>
+              </div>
+            </div>
+
+            <!-- Interactive Mode Toggle / Dropdown -->
+            <div class="flex flex-wrap items-center gap-3">
+              <div class="flex items-center gap-2 bg-[#09090B] border border-zinc-800 rounded-xl px-3 py-2">
+                <span class="text-[11px] text-zinc-400 font-medium whitespace-nowrap">Trading on MT5 (Forex Prop)?</span>
+                <select id="mlPlatformSelect" class="bg-[#17171C] border border-[#FFD700]/40 rounded-lg px-2.5 py-1 text-xs font-bold text-[#FFD700] focus:outline-none focus:border-[#FFD700] cursor-pointer">
+                  <option value="mt5">Yes &mdash; MT5 / Prop Firm (Lots)</option>
+                  <option value="exchange">No &mdash; Crypto Exchange (Leverage)</option>
+                </select>
+              </div>
+              <a href="https://margin-lab-chi.vercel.app/" target="_blank" rel="noopener noreferrer" class="px-3.5 py-2.5 rounded-xl border border-zinc-700 hover:border-[#FFD700] text-xs font-medium text-zinc-200 hover:text-[#FFD700] flex items-center gap-1.5 transition">
+                <i data-lucide="external-link" class="w-3.5 h-3.5"></i>
+                <span>Live Margin Lab</span>
+              </a>
+            </div>
+          </div>
+
+          <!-- MODE 1: MT5 / PROP FIRM (BTC LOT SIZE & MARGIN CAP) -->
+          <div id="ml-mode-mt5" class="grid grid-cols-1 xl:grid-cols-12 gap-6">
+            <!-- Left Column: Inputs -->
+            <div class="xl:col-span-7 space-y-5">
+              <div class="flex items-center justify-between">
+                <div>
+                  <p class="text-[10px] uppercase tracking-[0.2em] text-zinc-500 font-semibold">01 / Your Account &amp; Trade</p>
+                  <h4 class="text-lg font-bold text-white">Calculation inputs</h4>
+                </div>
+                <button type="button" id="mt5ResetExampleBtn" class="text-xs text-[#FFD700] hover:text-yellow-300 flex items-center gap-1 font-medium transition">
+                  <i data-lucide="rotate-ccw" class="w-3.5 h-3.5"></i>
+                  <span>Reset example</span>
+                </button>
+              </div>
+
+              <!-- Account Conditions Card -->
+              <div class="bg-[#121216] border border-zinc-800/80 rounded-2xl p-5 space-y-4">
+                <div class="flex items-center gap-2.5 pb-3 border-b border-zinc-800/80">
+                  <div class="w-8 h-8 rounded-lg bg-[#FFD700]/10 border border-[#FFD700]/30 flex items-center justify-center text-[#FFD700]">
+                    <i data-lucide="wallet" class="w-4 h-4"></i>
+                  </div>
+                  <div>
+                    <h5 class="text-sm font-semibold text-white">Account conditions</h5>
+                    <p class="text-[11px] text-zinc-400">Update these values as your prop firm account changes</p>
+                  </div>
+                </div>
+
+                <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                  <div>
+                    <label class="block text-[11px] text-zinc-400 mb-1">Account starting size <span class="text-zinc-600">USD</span></label>
+                    <div class="relative">
+                      <span class="absolute left-3 top-1/2 -translate-y-1/2 text-zinc-500 text-xs">$</span>
+                      <input id="mt5StartSize" type="number" value="50000" step="100" class="w-full bg-[#09090B] border border-zinc-700/80 rounded-lg pl-7 pr-3 py-2 text-sm font-semibold text-white focus:outline-none focus:border-[#FFD700]" />
+                    </div>
+                  </div>
+                  <div>
+                    <label class="block text-[11px] text-zinc-400 mb-1">Current equity <span class="text-zinc-600">USD</span></label>
+                    <div class="relative">
+                      <span class="absolute left-3 top-1/2 -translate-y-1/2 text-zinc-500 text-xs">$</span>
+                      <input id="mt5Equity" type="number" value="50000" step="100" class="w-full bg-[#09090B] border border-zinc-700/80 rounded-lg pl-7 pr-3 py-2 text-sm font-semibold text-[#FFD700] focus:outline-none focus:border-[#FFD700]" />
+                    </div>
+                  </div>
+                  <div>
+                    <label class="block text-[11px] text-zinc-400 mb-1">Existing margin used <span class="text-zinc-600">USD</span></label>
+                    <div class="relative">
+                      <span class="absolute left-3 top-1/2 -translate-y-1/2 text-zinc-500 text-xs">$</span>
+                      <input id="mt5ExistingMargin" type="number" value="0" step="10" class="w-full bg-[#09090B] border border-zinc-700/80 rounded-lg pl-7 pr-3 py-2 text-sm font-semibold text-white focus:outline-none focus:border-[#FFD700]" />
+                    </div>
+                  </div>
+                  <div>
+                    <label class="block text-[11px] text-zinc-400 mb-1">Maximum margin usage</label>
+                    <div class="relative">
+                      <input id="mt5MaxMarginPct" type="number" value="80" min="1" max="100" step="1" class="w-full bg-[#09090B] border border-zinc-700/80 rounded-lg px-3 pr-7 py-2 text-sm font-semibold text-white focus:outline-none focus:border-[#FFD700]" />
+                      <span class="absolute right-3 top-1/2 -translate-y-1/2 text-zinc-500 text-xs">%</span>
+                    </div>
+                  </div>
+                </div>
+              </div>
+
+              <!-- BTC Trade Parameters Card -->
+              <div class="bg-[#121216] border border-zinc-800/80 rounded-2xl p-5 space-y-4">
+                <div class="flex items-center gap-2.5 pb-3 border-b border-zinc-800/80">
+                  <div class="w-8 h-8 rounded-lg bg-[#FFD700]/15 border border-[#FFD700]/40 flex items-center justify-center text-[#FFD700] font-display text-sm">₿</div>
+                  <div>
+                    <h5 class="text-sm font-semibold text-white">BTC trade parameters</h5>
+                    <p class="text-[11px] text-zinc-400">These values determine MT5 lot size and margin usage</p>
+                  </div>
+                </div>
+
+                <!-- Direction -->
+                <div class="flex flex-wrap items-center justify-between gap-3">
+                  <div>
+                    <p class="text-xs font-semibold text-white">Trade direction</p>
+                    <p class="text-[10px] text-zinc-500">Choose whether your stop-loss is below or above entry</p>
+                  </div>
+                  <div class="inline-flex rounded-xl bg-[#09090B] p-1 border border-zinc-800">
+                    <button type="button" id="mt5LongBtn" class="px-4 py-1.5 rounded-lg text-xs font-bold bg-[#FFD700] text-black transition">LONG / BUY</button>
+                    <button type="button" id="mt5ShortBtn" class="px-4 py-1.5 rounded-lg text-xs font-bold text-zinc-400 hover:text-white transition">SHORT / SELL</button>
+                  </div>
+                </div>
+
+                <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                  <div>
+                    <label class="block text-[11px] text-zinc-400 mb-1">BTC entry price <span class="text-zinc-600">USD</span></label>
+                    <div class="relative">
+                      <span class="absolute left-3 top-1/2 -translate-y-1/2 text-zinc-500 text-xs">$</span>
+                      <input id="mt5Entry" type="number" value="63200" step="10" class="w-full bg-[#09090B] border border-zinc-700/80 rounded-lg pl-7 pr-3 py-2 text-sm font-semibold text-white focus:outline-none focus:border-[#FFD700]" />
+                    </div>
+                  </div>
+                  <div>
+                    <label class="block text-[11px] text-zinc-400 mb-1">Leverage <span class="text-zinc-600">1:X</span></label>
+                    <div class="relative">
+                      <span class="absolute left-3 top-1/2 -translate-y-1/2 text-zinc-500 text-xs">1:</span>
+                      <input id="mt5Leverage" type="number" value="2" min="1" max="500" step="1" class="w-full bg-[#09090B] border border-zinc-700/80 rounded-lg pl-7 pr-3 py-2 text-sm font-semibold text-[#FFD700] focus:outline-none focus:border-[#FFD700]" />
+                    </div>
+                  </div>
+                  <div>
+                    <label class="block text-[11px] text-zinc-400 mb-1">Contract size <span class="text-zinc-600">BTC PER LOT</span></label>
+                    <div class="relative">
+                      <input id="mt5ContractSize" type="number" value="1" step="0.1" class="w-full bg-[#09090B] border border-zinc-700/80 rounded-lg px-3 pr-10 py-2 text-sm font-semibold text-white focus:outline-none focus:border-[#FFD700]" />
+                      <span class="absolute right-3 top-1/2 -translate-y-1/2 text-zinc-500 text-[10px] font-bold">BTC</span>
+                    </div>
+                  </div>
+                  <div>
+                    <label class="block text-[11px] text-zinc-400 mb-1">Lot step <span class="text-zinc-600">MT5 INCREMENT</span></label>
+                    <div class="relative">
+                      <input id="mt5LotStep" type="number" value="0.001" step="0.001" class="w-full bg-[#09090B] border border-zinc-700/80 rounded-lg px-3 pr-10 py-2 text-sm font-semibold text-white focus:outline-none focus:border-[#FFD700]" />
+                      <span class="absolute right-3 top-1/2 -translate-y-1/2 text-zinc-500 text-[10px]">lots</span>
+                    </div>
+                  </div>
+                </div>
+
+                <!-- Fixed Cash Risk & Stop Distance Slider -->
+                <div class="pt-3 border-t border-zinc-800/80 space-y-4">
+                  <div class="flex flex-wrap items-center justify-between gap-3">
+                    <div>
+                      <p class="text-xs font-semibold text-white">Fixed cash risk</p>
+                      <p class="text-[10px] text-zinc-500">Maximum planned loss if your stop-loss is hit</p>
+                    </div>
+                    <div class="relative w-32">
+                      <span class="absolute left-3 top-1/2 -translate-y-1/2 text-[#FFD700] text-xs font-bold">$</span>
+                      <input id="mt5RiskUsd" type="number" value="400" step="10" class="w-full bg-[#09090B] border border-[#FFD700]/40 rounded-lg pl-7 pr-3 py-2 text-sm font-bold text-[#FFD700] focus:outline-none focus:border-[#FFD700]" />
+                    </div>
+                  </div>
+
+                  <div>
+                    <div class="flex items-center justify-between mb-1.5">
+                      <div>
+                        <p class="text-xs font-semibold text-white">BTC stop distance</p>
+                        <p class="text-[10px] text-zinc-500">Slide to adjust % distance from entry</p>
+                      </div>
+                      <span id="mt5SlPctLabel" class="text-lg font-display text-[#FFD700]">0.80%</span>
+                    </div>
+                    <input id="mt5SlSlider" type="range" min="0.1" max="5" step="0.05" value="0.8" class="w-full accent-[#FFD700] cursor-pointer" />
+                    <div class="flex flex-wrap gap-2 mt-2">
+                      <button type="button" data-sl-preset="0.4" class="mt5-sl-preset px-2.5 py-1 rounded-md text-[11px] font-semibold bg-[#09090B] border border-zinc-800 text-zinc-300 hover:border-[#FFD700] hover:text-[#FFD700] transition">0.4%</button>
+                      <button type="button" data-sl-preset="0.6" class="mt5-sl-preset px-2.5 py-1 rounded-md text-[11px] font-semibold bg-[#09090B] border border-zinc-800 text-zinc-300 hover:border-[#FFD700] hover:text-[#FFD700] transition">0.6%</button>
+                      <button type="button" data-sl-preset="0.8" class="mt5-sl-preset px-2.5 py-1 rounded-md text-[11px] font-semibold bg-[#FFD700]/15 border border-[#FFD700]/60 text-[#FFD700] transition">0.8%</button>
+                      <button type="button" data-sl-preset="1.0" class="mt5-sl-preset px-2.5 py-1 rounded-md text-[11px] font-semibold bg-[#09090B] border border-zinc-800 text-zinc-300 hover:border-[#FFD700] hover:text-[#FFD700] transition">1.0%</button>
+                      <button type="button" data-sl-preset="1.25" class="mt5-sl-preset px-2.5 py-1 rounded-md text-[11px] font-semibold bg-[#09090B] border border-zinc-800 text-zinc-300 hover:border-[#FFD700] hover:text-[#FFD700] transition">1.25%</button>
+                    </div>
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            <!-- Right Column: Calculated Trade Output -->
+            <div class="xl:col-span-5 space-y-5">
+              <div class="flex items-center justify-between">
+                <div>
+                  <p class="text-[10px] uppercase tracking-[0.2em] text-zinc-500 font-semibold">02 / Calculated Trade</p>
+                  <h4 class="text-lg font-bold text-white">Suggested output</h4>
+                </div>
+                <span id="mt5StatusBadge" class="inline-flex items-center gap-1.5 text-[10px] font-bold uppercase tracking-wider px-2.5 py-1 rounded-full bg-emerald-500/15 text-emerald-400 border border-emerald-500/30">
+                  <span class="w-1.5 h-1.5 rounded-full bg-emerald-400"></span>
+                  Within Limit
+                </span>
+              </div>
+
+              <!-- Big Lot Size Card -->
+              <div class="bg-[#121216] border border-[#FFD700]/40 rounded-2xl p-6 space-y-5">
+                <div>
+                  <p class="text-[11px] uppercase tracking-[0.16em] text-zinc-400 font-semibold">Suggested Position Size</p>
+                  <div class="flex items-baseline gap-2 mt-1">
+                    <span id="mt5OutLots" class="text-5xl font-display text-[#FFD700] tracking-tight">0.791</span>
+                    <span class="text-sm font-bold text-zinc-400 uppercase">LOTS</span>
+                  </div>
+                  <p id="mt5OutStatusNote" class="text-xs text-zinc-400 mt-1.5">Risk-based size fits within your remaining margin allowance.</p>
+                </div>
+
+                <div class="grid grid-cols-2 gap-4 pt-4 border-t border-zinc-800/80">
+                  <div>
+                    <p class="text-[10px] uppercase tracking-wider text-zinc-500">Planned Risk</p>
+                    <p id="mt5OutPlannedRisk" class="text-base font-bold text-white mt-0.5">$399.93</p>
+                  </div>
+                  <div>
+                    <p class="text-[10px] uppercase tracking-wider text-zinc-500">Stop Movement / BTC</p>
+                    <p id="mt5OutStopMove" class="text-base font-bold text-white mt-0.5">$505.60</p>
+                  </div>
+                  <div class="col-span-2">
+                    <p class="text-[10px] uppercase tracking-wider text-zinc-500">Calculated Stop Price</p>
+                    <p id="mt5OutStopPrice" class="text-lg font-display text-rose-400 mt-0.5">$62,694.40</p>
+                  </div>
+                </div>
+              </div>
+
+              <!-- Margin Health Card -->
+              <div class="bg-[#121216] border border-zinc-800/80 rounded-2xl p-5 space-y-4">
+                <div class="flex items-center justify-between">
+                  <div>
+                    <p class="text-[10px] uppercase tracking-[0.16em] text-zinc-500 font-semibold">Margin Health</p>
+                    <p class="text-sm font-semibold text-white">Usage after this trade</p>
+                  </div>
+                  <span id="mt5OutMarginPct" class="text-2xl font-display text-white">50.0%</span>
+                </div>
+
+                <div class="relative pt-1">
+                  <div class="w-full h-3 rounded-full bg-zinc-900 border border-zinc-800 overflow-hidden">
+                    <div id="mt5MarginBar" class="h-full bg-gradient-to-r from-[#B8860B] to-[#FFD700] transition-all duration-300" style="width: 50%"></div>
+                  </div>
+                  <div id="mt5LimitMarker" class="absolute top-0 bottom-0 w-0.5 bg-white/80" style="left: 80%"></div>
+                  <div class="flex justify-between text-[10px] text-zinc-500 mt-1.5">
+                    <span>0%</span>
+                    <span id="mt5LimitLabel" class="text-zinc-300 font-semibold">80% LIMIT</span>
+                    <span>100%</span>
+                  </div>
+                </div>
+
+                <div class="grid grid-cols-2 gap-3 pt-3 border-t border-zinc-800/80 text-xs">
+                  <div>
+                    <span class="text-zinc-500 block text-[10px]">Total margin after trade</span>
+                    <strong id="mt5OutTotalMargin" class="text-white text-sm">$24,996</strong>
+                  </div>
+                  <div>
+                    <span class="text-zinc-500 block text-[10px]">Allowed margin</span>
+                    <strong id="mt5OutAllowedMargin" class="text-white text-sm">$40,000</strong>
+                  </div>
+                  <div class="col-span-2">
+                    <span class="text-zinc-500 block text-[10px]">Remaining allowance</span>
+                    <strong id="mt5OutRemainingMargin" class="text-emerald-400 text-sm">$15,004</strong>
+                  </div>
+                </div>
+              </div>
+
+              <!-- Position Breakdown Card -->
+              <div class="bg-[#121216] border border-zinc-800/80 rounded-2xl p-5 space-y-3">
+                <div>
+                  <p class="text-[10px] uppercase tracking-[0.16em] text-zinc-500 font-semibold">Position Breakdown</p>
+                  <p class="text-sm font-semibold text-white">Risk vs. margin cap</p>
+                </div>
+                <div class="space-y-2 text-xs">
+                  <div class="flex justify-between">
+                    <span class="text-zinc-400">Risk-based lot size</span>
+                    <span id="mt5BreakRiskLots" class="font-semibold text-white">0.791 lots</span>
+                  </div>
+                  <div class="flex justify-between">
+                    <span class="text-zinc-400">Maximum lots allowed by margin</span>
+                    <span id="mt5BreakMaxLots" class="font-semibold text-white">1.265 lots</span>
+                  </div>
+                  <div class="flex justify-between pt-2 border-t border-zinc-800/80">
+                    <span class="text-zinc-200 font-semibold">Final size (rounded down)</span>
+                    <span id="mt5BreakFinalLots" class="font-bold text-[#FFD700]">0.791 lots</span>
+                  </div>
+                </div>
+                <p id="mt5LimitingFactorNote" class="text-[11px] text-zinc-400 bg-[#09090B] p-3 rounded-xl border border-zinc-800 leading-relaxed">
+                  Your cash risk calculation is the limiting factor. Margin headroom remains available after this trade.
+                </p>
+              </div>
+
+              <!-- Copy Calculation Button -->
+              <button type="button" id="mt5CopyBtn" class="w-full py-3 px-4 rounded-xl bg-[#FFD700] hover:bg-yellow-400 text-black font-bold text-xs uppercase tracking-wider flex items-center justify-center gap-2 transition shadow-[0_0_20px_rgba(255,215,0,0.2)]">
+                <i data-lucide="copy" class="w-4 h-4"></i>
+                <span>Copy trade calculation</span>
+              </button>
+            </div>
+          </div>
+
+          <!-- MODE 2: CRYPTO EXCHANGE (LEVERAGE, LIQUIDATION & FEES) -->
+          <div id="ml-mode-exchange" class="hidden grid grid-cols-1 xl:grid-cols-12 gap-6">
+            <!-- Inputs Card -->
+            <div class="xl:col-span-5 bg-[#121216] border border-zinc-800/80 rounded-2xl p-5 space-y-4">
+              <div class="flex items-center justify-between">
+                <h4 class="text-sm font-semibold text-white">Exchange Trade Parameters</h4>
+                <div class="inline-flex rounded-lg bg-[#09090B] p-1 border border-zinc-800">
+                  <button type="button" id="mlLongBtn" class="px-4 py-1.5 rounded-md text-xs font-bold bg-[#FFD700] text-black transition">LONG</button>
+                  <button type="button" id="mlShortBtn" class="px-4 py-1.5 rounded-md text-xs font-bold text-zinc-400 hover:text-white transition">SHORT</button>
+                </div>
+              </div>
+
+              <div class="grid grid-cols-2 gap-3">
+                <div>
+                  <label class="block text-[11px] text-zinc-400 mb-1">Account Balance ($)</label>
+                  <input id="mlBalance" type="number" value="40000" step="100" class="w-full bg-[#09090B] border border-zinc-700/80 rounded-lg px-3 py-2 text-sm font-semibold text-white focus:outline-none focus:border-[#FFD700]" />
+                </div>
+                <div>
+                  <label class="block text-[11px] text-zinc-400 mb-1">Risk per Trade (%)</label>
+                  <input id="mlRiskPct" type="number" value="1" step="0.1" class="w-full bg-[#09090B] border border-zinc-700/80 rounded-lg px-3 py-2 text-sm font-semibold text-[#FFD700] focus:outline-none focus:border-[#FFD700]" />
+                </div>
+              </div>
+
+              <div class="grid grid-cols-2 gap-3">
+                <div>
+                  <label class="block text-[11px] text-zinc-400 mb-1">Entry Price ($)</label>
+                  <input id="mlEntry" type="number" value="95000" step="10" class="w-full bg-[#09090B] border border-zinc-700/80 rounded-lg px-3 py-2 text-sm font-semibold text-white focus:outline-none focus:border-[#FFD700]" />
+                </div>
+                <div>
+                  <label class="block text-[11px] text-zinc-400 mb-1">Stop Loss Price ($)</label>
+                  <input id="mlStop" type="number" value="94200" step="10" class="w-full bg-[#09090B] border border-zinc-700/80 rounded-lg px-3 py-2 text-sm font-semibold text-rose-400 focus:outline-none focus:border-[#FFD700]" />
+                </div>
+              </div>
+
+              <div class="grid grid-cols-2 gap-3">
+                <div>
+                  <label class="block text-[11px] text-zinc-400 mb-1">Take Profit Price ($)</label>
+                  <input id="mlTp" type="number" value="97400" step="10" class="w-full bg-[#09090B] border border-zinc-700/80 rounded-lg px-3 py-2 text-sm font-semibold text-emerald-400 focus:outline-none focus:border-[#FFD700]" />
+                </div>
+                <div>
+                  <label class="block text-[11px] text-zinc-400 mb-1">Leverage (<span id="mlLevLabel" class="text-[#FFD700] font-bold">20x</span>)</label>
+                  <input id="mlLeverage" type="range" min="1" max="125" value="20" class="w-full accent-[#FFD700] mt-2 cursor-pointer" />
+                </div>
+              </div>
+
+              <div class="grid grid-cols-2 gap-3">
+                <div>
+                  <label class="block text-[11px] text-zinc-400 mb-1">Taker Fee (%)</label>
+                  <input id="mlFee" type="number" value="0.05" step="0.01" class="w-full bg-[#09090B] border border-zinc-700/80 rounded-lg px-3 py-2 text-sm text-white focus:outline-none focus:border-[#FFD700]" />
+                </div>
+                <div>
+                  <label class="block text-[11px] text-zinc-400 mb-1">Margin Mode</label>
+                  <select id="mlMarginMode" class="w-full bg-[#09090B] border border-zinc-700/80 rounded-lg px-3 py-2 text-sm text-white focus:outline-none focus:border-[#FFD700]">
+                    <option value="isolated">Isolated</option>
+                    <option value="cross">Cross</option>
+                  </select>
+                </div>
+              </div>
+
+              <button id="mlQuickResetBtn" class="w-full py-2.5 rounded-lg bg-[#FFD700] hover:bg-yellow-400 text-black font-bold text-xs uppercase tracking-wider transition">
+                Sync With Account Balance
+              </button>
+            </div>
+
+            <!-- Results Card -->
+            <div class="xl:col-span-7 space-y-4">
+              <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
+                <div class="bg-[#121216] border border-[#FFD700]/40 rounded-2xl p-4">
+                  <p class="text-[11px] uppercase tracking-wider text-zinc-400">Risk Amount</p>
+                  <p id="mlOutRiskAmt" class="text-2xl font-display text-[#FFD700] mt-1">$400.00</p>
+                  <p id="mlOutSlPct" class="text-xs text-zinc-400 mt-1">SL Distance: 0.84%</p>
+                </div>
+                <div class="bg-[#121216] border border-zinc-800/80 rounded-2xl p-4">
+                  <p class="text-[11px] uppercase tracking-wider text-zinc-400">Position Size (Units / BTC)</p>
+                  <p id="mlOutUnits" class="text-2xl font-display text-white mt-1">0.5000</p>
+                  <p id="mlOutNotional" class="text-xs text-zinc-400 mt-1">Notional: $47,500.00</p>
+                </div>
+                <div class="bg-[#121216] border border-zinc-800/80 rounded-2xl p-4">
+                  <p class="text-[11px] uppercase tracking-wider text-zinc-400">Required Margin</p>
+                  <p id="mlOutMargin" class="text-2xl font-display text-[#FFD700] mt-1">$2,375.00</p>
+                  <p id="mlOutLevInfo" class="text-xs text-zinc-400 mt-1">At 20x Isolated</p>
+                </div>
+                <div class="bg-[#121216] border border-zinc-800/80 rounded-2xl p-4">
+                  <p class="text-[11px] uppercase tracking-wider text-zinc-400">Est. Liquidation Price</p>
+                  <p id="mlOutLiq" class="text-2xl font-display text-rose-400 mt-1">$90,487.50</p>
+                  <p id="mlOutLiqWarn" class="text-xs text-zinc-400 mt-1">Safe buffer below SL</p>
+                </div>
+                <div class="bg-[#121216] border border-zinc-800/80 rounded-2xl p-4">
+                  <p class="text-[11px] uppercase tracking-wider text-zinc-400">Est. Profit at TP</p>
+                  <p id="mlOutProfit" class="text-2xl font-display text-emerald-400 mt-1">$1,200.00</p>
+                  <p id="mlOutRrr" class="text-xs text-zinc-400 mt-1">Risk / Reward: 1 : 3.00</p>
+                </div>
+                <div class="bg-[#121216] border border-zinc-800/80 rounded-2xl p-4">
+                  <p class="text-[11px] uppercase tracking-wider text-zinc-400">Round-Trip Fees</p>
+                  <p id="mlOutFees" class="text-2xl font-display text-white mt-1">$47.50</p>
+                  <p id="mlOutNetProfit" class="text-xs text-emerald-400 mt-1">Net TP: $1,152.50</p>
+                </div>
+              </div>
+
+              <div class="bg-[#121216] border border-zinc-800/80 rounded-2xl p-5">
+                <div class="flex items-center justify-between text-xs mb-2">
+                  <span class="text-rose-400 font-semibold">Stop Loss Zone</span>
+                  <span class="text-[#FFD700] font-semibold">Entry</span>
+                  <span class="text-emerald-400 font-semibold">Take Profit Zone</span>
+                </div>
+                <div class="w-full h-3 rounded-full overflow-hidden flex bg-zinc-900 border border-zinc-800">
+                  <div id="mlBarLoss" class="bg-rose-500/80 h-full transition-all duration-300" style="width: 25%"></div>
+                  <div id="mlBarProfit" class="bg-emerald-500/80 h-full transition-all duration-300" style="width: 75%"></div>
+                </div>
+                <p id="mlSummaryNote" class="text-xs text-zinc-400 mt-3 leading-relaxed"></p>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <!-- VIEW: SETTINGS & BACKUP -->
+        <section id="view-settings" class="hidden space-y-6">
+          <div class="grid grid-cols-1 lg:grid-cols-2 gap-6">
+            <div class="bg-[#121216] border border-zinc-800/80 rounded-2xl p-6 space-y-4">
+              <h3 class="text-base font-bold text-white">Prop Firm &amp; Account Parameters</h3>
+              <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                <div>
+                  <label class="block text-xs text-zinc-400 mb-1">Account Size ($)</label>
+                  <input id="setAccountSize" type="number" class="w-full bg-[#09090B] border border-zinc-700 rounded-lg px-3 py-2 text-sm text-white focus:outline-none focus:border-[#FFD700]" />
+                </div>
+                <div>
+                  <label class="block text-xs text-zinc-400 mb-1">Max Drawdown ($)</label>
+                  <input id="setMaxDrawdown" type="number" class="w-full bg-[#09090B] border border-zinc-700 rounded-lg px-3 py-2 text-sm text-white focus:outline-none focus:border-[#FFD700]" />
+                </div>
+                <div>
+                  <label class="block text-xs text-zinc-400 mb-1">Risk Per Trade ($)</label>
+                  <input id="setRiskPerTrade" type="number" class="w-full bg-[#09090B] border border-zinc-700 rounded-lg px-3 py-2 text-sm text-white focus:outline-none focus:border-[#FFD700]" />
+                </div>
+                <div>
+                  <label class="block text-xs text-zinc-400 mb-1">Phase 1 Target ($)</label>
+                  <input id="setPhase1Target" type="number" class="w-full bg-[#09090B] border border-zinc-700 rounded-lg px-3 py-2 text-sm text-white focus:outline-none focus:border-[#FFD700]" />
+                </div>
+                <div>
+                  <label class="block text-xs text-zinc-400 mb-1">Phase 2 Target ($)</label>
+                  <input id="setPhase2Target" type="number" class="w-full bg-[#09090B] border border-zinc-700 rounded-lg px-3 py-2 text-sm text-white focus:outline-none focus:border-[#FFD700]" />
+                </div>
+              </div>
+              <button id="saveSettingsBtn" class="px-5 py-2.5 rounded-lg bg-[#FFD700] hover:bg-yellow-400 text-black font-bold text-xs uppercase tracking-wider transition">
+                Save Parameters
+              </button>
+            </div>
+
+            <div class="bg-[#121216] border border-zinc-800/80 rounded-2xl p-6 space-y-4">
+              <h3 class="text-base font-bold text-white">Data Backup &amp; Portability</h3>
+              <p class="text-xs text-zinc-400 leading-relaxed">All your years, months, trade reasons, lessons learned, and settings are stored securely in your browser's localStorage. Export a JSON backup anytime to move between devices or browsers.</p>
+              <div class="flex flex-wrap gap-3 pt-2">
+                <button id="exportJsonBtn" class="px-4 py-2.5 rounded-lg bg-[#FFD700]/15 border border-[#FFD700]/40 text-[#FFD700] hover:bg-[#FFD700] hover:text-black text-xs font-semibold flex items-center gap-2 transition">
+                  <i data-lucide="download" class="w-4 h-4"></i>
+                  <span>Export Full JSON Backup</span>
+                </button>
+                <label class="px-4 py-2.5 rounded-lg border border-zinc-700 hover:border-[#FFD700] text-zinc-200 hover:text-[#FFD700] text-xs font-semibold flex items-center gap-2 cursor-pointer transition">
+                  <i data-lucide="upload" class="w-4 h-4"></i>
+                  <span>Import JSON Backup</span>
+                  <input id="importJsonInput" type="file" accept=".json" class="hidden" />
+                </label>
+                <button id="resetDemoBtn" class="px-4 py-2.5 rounded-lg border border-rose-500/40 text-rose-400 hover:bg-rose-500 hover:text-white text-xs font-semibold flex items-center gap-2 transition">
+                  <i data-lucide="rotate-ccw" class="w-4 h-4"></i>
+                  <span>Reset to Default BTC Data</span>
+                </button>
+              </div>
+            </div>
+          </div>
+        </section>
+
+      <!-- VIEW: PROP FIRMS & LIVE PROOFS -->
+      <section id="view-propfirms" class="hidden space-y-6">
+        <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
+          <div>
+            <h2 class="font-display text-2xl text-white">Prop Firms & Live Proofs</h2>
+            <p class="text-xs text-zinc-400 mt-1">Track account purchases, discounts, live payouts, and verified screenshot proofs.</p>
+          </div>
+          <div class="flex items-center gap-2 owner-only">
+            <button id="openAddPurchaseBtn" type="button" class="px-3.5 py-2 rounded-xl bg-zinc-800 hover:bg-zinc-700 border border-zinc-700 text-xs font-semibold text-white transition flex items-center gap-1.5">
+              <i data-lucide="plus" class="w-3.5 h-3.5"></i> Add Purchase
+            </button>
+            <button id="openAddPayoutBtn" type="button" class="px-3.5 py-2 rounded-xl bg-[#FFD700] hover:bg-[#e6c200] text-black text-xs font-bold transition flex items-center gap-1.5">
+              <i data-lucide="arrow-down-left" class="w-3.5 h-3.5"></i> Add Payout
+            </button>
+          </div>
+        </div>
+
+        <!-- KPI Summary Cards -->
+        <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+          <div class="bg-[#121216] border border-zinc-800/80 rounded-2xl p-5">
+            <p class="text-[10px] uppercase tracking-[0.16em] text-zinc-400">Total Invested</p>
+            <p id="pfTotalInvested" class="font-display text-2xl text-red-400 mt-2">$0.00</p>
+            <p id="pfTotalDiscounts" class="text-[11px] text-zinc-500 mt-1">$0.00 saved in discounts</p>
+          </div>
+          <div class="bg-[#121216] border border-zinc-800/80 rounded-2xl p-5">
+            <p class="text-[10px] uppercase tracking-[0.16em] text-zinc-400">Total Withdrawn</p>
+            <p id="pfTotalPayouts" class="font-display text-2xl text-emerald-400 mt-2">$0.00</p>
+            <p id="pfPayoutCount" class="text-[11px] text-zinc-500 mt-1">0 payouts logged</p>
+          </div>
+          <div class="bg-[#121216] border border-[#FFD700]/40 rounded-2xl p-5">
+            <p class="text-[10px] uppercase tracking-[0.16em] text-[#FFD700]">Net Prop Firm Profit</p>
+            <p id="pfNetProfit" class="font-display text-2xl text-white mt-2">$0.00</p>
+            <p class="text-[11px] text-zinc-500 mt-1">Payouts minus invested</p>
+          </div>
+          <div class="bg-[#121216] border border-zinc-800/80 rounded-2xl p-5">
+            <p class="text-[10px] uppercase tracking-[0.16em] text-zinc-400">ROI & Accounts</p>
+            <p id="pfRoi" class="font-display text-2xl text-[#FFD700] mt-2">0%</p>
+            <p id="pfAccountCount" class="text-[11px] text-zinc-500 mt-1">0 accounts purchased</p>
+          </div>
+        </div>
+
+        <!-- Records Table -->
+        <div class="bg-[#121216] border border-zinc-800/80 rounded-2xl overflow-hidden">
+          <div class="px-5 py-4 border-b border-zinc-800 flex items-center justify-between">
+            <h3 class="font-semibold text-sm text-white">Purchase & Payout Ledger</h3>
+            <div class="flex items-center gap-2 text-xs">
+              <button data-pf-filter="all" class="pf-filter-btn px-2.5 py-1 rounded-lg bg-[#FFD700]/15 text-[#FFD700] font-semibold">All</button>
+              <button data-pf-filter="purchase" class="pf-filter-btn px-2.5 py-1 rounded-lg text-zinc-400 hover:text-white">Purchases</button>
+              <button data-pf-filter="payout" class="pf-filter-btn px-2.5 py-1 rounded-lg text-zinc-400 hover:text-white">Payouts</button>
+            </div>
+          </div>
+          <div class="overflow-x-auto">
+            <table class="w-full text-left text-xs">
+              <thead class="bg-[#09090B]/60 text-[10px] uppercase tracking-wider text-zinc-400 border-b border-zinc-800">
+                <tr>
+                  <th class="px-4 py-3">Date</th>
+                  <th class="px-4 py-3">Type</th>
+                  <th class="px-4 py-3">Firm / Account</th>
+                  <th class="px-4 py-3 text-right">Original</th>
+                  <th class="px-4 py-3 text-right">Discount</th>
+                  <th class="px-4 py-3 text-right">Net Amount</th>
+                  <th class="px-4 py-3 text-center">Proof</th>
+                  <th class="px-4 py-3 text-right owner-only">Action</th>
+                </tr>
+              </thead>
+              <tbody id="pfTableBody" class="divide-y divide-zinc-800/60"></tbody>
+            </table>
+          </div>
+        </div>
+      </section>
+
+      <!-- VIEW: SHARE LINKS -->
+      <section id="view-share" class="hidden space-y-6 owner-only">
+        <div>
+          <h2 class="font-display text-2xl text-white">Shareable Read-Only Links</h2>
+          <p class="text-xs text-zinc-400 mt-1">Generate secure read-only links showing only the timeframe you choose. Visitors cannot edit anything.</p>
+        </div>
+
+        <div class="bg-[#121216] border border-zinc-800/80 rounded-2xl p-6 space-y-4">
+          <h3 class="text-sm font-semibold text-white">Create a New Share Link</h3>
+          <form id="createShareForm" class="space-y-4">
+            <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
+              <div>
+                <label class="block text-[11px] uppercase tracking-wider text-zinc-400 mb-1.5">Link Label</label>
+                <input id="shareLabel" type="text" placeholder="e.g. Jan – May 2026 Track Record" class="w-full bg-[#09090B] border border-zinc-800 rounded-xl px-3 py-2.5 text-xs text-white focus:outline-none focus:border-[#FFD700]" />
+              </div>
+              <div>
+                <label class="block text-[11px] uppercase tracking-wider text-zinc-400 mb-1.5">Timeframe Preset</label>
+                <select id="shareScope" class="w-full bg-[#09090B] border border-zinc-800 rounded-xl px-3 py-2.5 text-xs text-white focus:outline-none focus:border-[#FFD700]">
+                  <option value="custom">Custom Date Range (Pick Dates)</option>
+                  <option value="1m">1 Month (Selected Month)</option>
+                  <option value="3m">3 Months (Last 90 Days)</option>
+                  <option value="1y">1 Year (Selected Year)</option>
+                  <option value="all">All-Time (All Years)</option>
+                </select>
+              </div>
+              <div class="flex items-end pb-2">
+                <label class="flex items-center gap-2 text-xs text-zinc-300 cursor-pointer">
+                  <input id="shareIncludePf" type="checkbox" checked class="accent-[#FFD700] w-4 h-4" />
+                  <span>Include Prop Firms &amp; Proofs</span>
+                </label>
+              </div>
+            </div>
+
+            <!-- Custom Calendar Date Range Picker -->
+            <div id="shareCustomDatesRow" class="grid grid-cols-1 sm:grid-cols-2 gap-4 bg-[#09090B]/70 border border-zinc-800/80 rounded-xl p-4">
+              <div>
+                <label class="block text-[11px] uppercase tracking-wider text-zinc-400 mb-1.5">From Date</label>
+                <input id="shareStartDate" type="date" class="w-full bg-[#121216] border border-zinc-700 rounded-lg px-3 py-2 text-xs text-white focus:outline-none focus:border-[#FFD700]" />
+              </div>
+              <div>
+                <label class="block text-[11px] uppercase tracking-wider text-zinc-400 mb-1.5">To Date</label>
+                <input id="shareEndDate" type="date" class="w-full bg-[#121216] border border-zinc-700 rounded-lg px-3 py-2 text-xs text-white focus:outline-none focus:border-[#FFD700]" />
+              </div>
+            </div>
+
+            <div class="flex justify-end">
+              <button type="submit" class="bg-[#FFD700] hover:bg-[#e6c200] text-black font-bold text-xs py-2.5 px-6 rounded-xl transition flex items-center gap-2">
+                <i data-lucide="link" class="w-3.5 h-3.5"></i>
+                <span>Generate Share Link</span>
+              </button>
+            </div>
+          </form>
+        </div>
+
+        <div class="bg-[#121216] border border-zinc-800/80 rounded-2xl overflow-hidden">
+          <div class="px-5 py-4 border-b border-zinc-800">
+            <h3 class="font-semibold text-sm text-white">Active Share Links</h3>
+          </div>
+          <div id="shareLinksList" class="divide-y divide-zinc-800/60"></div>
+        </div>
+      </section>
+
+      </div>
+
+    </main>
+  </div>
+
+  <!-- MODAL: ADD / EDIT TRADE -->
+  <div id="tradeModal" class="fixed inset-0 z-50 hidden items-center justify-center bg-black/75 backdrop-blur-sm p-4">
+    <div class="bg-[#121216] border border-zinc-700/80 rounded-2xl w-full max-w-2xl max-h-[92vh] overflow-y-auto shadow-2xl">
+      <div class="sticky top-0 bg-[#121216] border-b border-zinc-800 px-6 py-4 flex items-center justify-between">
+        <h3 id="tradeModalTitle" class="font-display text-lg text-white">Log New Trade</h3>
+        <button id="closeTradeModalBtn" class="p-1.5 rounded-lg text-zinc-400 hover:text-white hover:bg-zinc-800 transition">
+          <i data-lucide="x" class="w-5 h-5"></i>
+        </button>
+      </div>
+      <form id="tradeForm" class="p-6 space-y-4">
+        <input type="hidden" id="tradeIdInput" />
+        <div class="grid grid-cols-2 sm:grid-cols-4 gap-3">
+          <div>
+            <label class="block text-[11px] text-zinc-400 mb-1">Day / Date</label>
+            <input id="tradeDateInput" type="text" required placeholder="e.g. 12th" class="w-full bg-[#09090B] border border-zinc-700 rounded-lg px-3 py-2 text-xs text-white focus:outline-none focus:border-[#FFD700]" />
+          </div>
+          <div>
+            <label class="block text-[11px] text-zinc-400 mb-1">Direction</label>
+            <select id="tradeDirectionInput" class="w-full bg-[#09090B] border border-zinc-700 rounded-lg px-3 py-2 text-xs text-white focus:outline-none focus:border-[#FFD700]">
+              <option value="SHORT">SHORT</option>
+              <option value="LONG">LONG</option>
+            </select>
+          </div>
+          <div>
+            <label class="block text-[11px] text-zinc-400 mb-1">Pair</label>
+            <input id="tradePairInput" type="text" value="BTC" required class="w-full bg-[#09090B] border border-zinc-700 rounded-lg px-3 py-2 text-xs text-white focus:outline-none focus:border-[#FFD700]" />
+          </div>
+          <div>
+            <label class="block text-[11px] text-zinc-400 mb-1">Quality Grade</label>
+            <select id="tradeQualityInput" class="w-full bg-[#09090B] border border-zinc-700 rounded-lg px-3 py-2 text-xs text-white focus:outline-none focus:border-[#FFD700]">
+              <option>A+</option>
+              <option>A</option>
+              <option>B+</option>
+              <option>B</option>
+              <option>C</option>
+            </select>
+          </div>
+        </div>
+
+        <div class="grid grid-cols-2 sm:grid-cols-4 gap-3">
+          <div>
+            <label class="block text-[11px] text-zinc-400 mb-1">Risk Size ($)</label>
+            <input id="tradeRiskInput" type="number" step="0.01" value="400" required class="w-full bg-[#09090B] border border-zinc-700 rounded-lg px-3 py-2 text-xs text-white focus:outline-none focus:border-[#FFD700]" />
+          </div>
+          <div>
+            <label class="block text-[11px] text-zinc-400 mb-1">Lot Size</label>
+            <input id="tradeLotInput" type="number" step="0.01" value="0.25" required class="w-full bg-[#09090B] border border-zinc-700 rounded-lg px-3 py-2 text-xs text-white focus:outline-none focus:border-[#FFD700]" />
+          </div>
+          <div>
+            <label class="block text-[11px] text-zinc-400 mb-1">P&amp;L ($)</label>
+            <input id="tradePnlInput" type="number" step="0.01" required placeholder="e.g. 850 or -400" class="w-full bg-[#09090B] border border-zinc-700 rounded-lg px-3 py-2 text-xs text-white focus:outline-none focus:border-[#FFD700]" />
+          </div>
+          <div>
+            <label class="block text-[11px] text-zinc-400 mb-1">Target R:R</label>
+            <input id="tradeRrInput" type="text" value="1:2" class="w-full bg-[#09090B] border border-zinc-700 rounded-lg px-3 py-2 text-xs text-white focus:outline-none focus:border-[#FFD700]" />
+          </div>
+        </div>
+
+        <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
+          <div>
+            <label class="block text-[11px] text-zinc-400 mb-1">Setup Type</label>
+            <select id="tradeSetupInput" class="w-full bg-[#09090B] border border-zinc-700 rounded-lg px-3 py-2 text-xs text-white focus:outline-none focus:border-[#FFD700]">
+              <option>Breakdown Continuation</option>
+              <option>Breakout Continuation</option>
+              <option>Breakout Retest</option>
+              <option>Liquidity Sweep Reversal</option>
+              <option>Mean Reversion</option>
+              <option>Reversal</option>
+            </select>
+          </div>
+          <div>
+            <label class="block text-[11px] text-zinc-400 mb-1">Mistake Type</label>
+            <select id="tradeMistakeInput" class="w-full bg-[#09090B] border border-zinc-700 rounded-lg px-3 py-2 text-xs text-white focus:outline-none focus:border-[#FFD700]">
+              <option>No mistake</option>
+              <option>Execution</option>
+              <option>Trading Management</option>
+              <option>Psychology</option>
+              <option>Timing</option>
+              <option>Overtrading</option>
+              <option>Risk</option>
+            </select>
+          </div>
+          <div>
+            <label class="block text-[11px] text-zinc-400 mb-1">Market Condition</label>
+            <select id="tradeMarketInput" class="w-full bg-[#09090B] border border-zinc-700 rounded-lg px-3 py-2 text-xs text-white focus:outline-none focus:border-[#FFD700]">
+              <option>High Volatility</option>
+              <option>Choppy</option>
+              <option>Trending</option>
+              <option>Expansion</option>
+              <option>Mean Reverting</option>
+              <option>Low Volume</option>
+            </select>
+          </div>
+        </div>
+
+        <div>
+          <label class="block text-[11px] text-zinc-400 mb-1">Trade Reason &amp; Market Structure Analysis</label>
+          <textarea id="tradeReasonInput" rows="3" placeholder="Document your HTF/LTF confluence, trigger, and thesis..." class="w-full bg-[#09090B] border border-zinc-700 rounded-lg px-3 py-2 text-xs text-white focus:outline-none focus:border-[#FFD700]"></textarea>
+        </div>
+
+        <div>
+          <label class="block text-[11px] text-zinc-400 mb-1">Lessons Learned</label>
+          <textarea id="tradeLessonInput" rows="3" placeholder="What went well or what should you improve next time?" class="w-full bg-[#09090B] border border-zinc-700 rounded-lg px-3 py-2 text-xs text-white focus:outline-none focus:border-[#FFD700]"></textarea>
+        </div>
+
+        <div class="flex items-center justify-end gap-3 pt-2 border-t border-zinc-800">
+          <button type="button" id="cancelTradeModalBtn" class="px-4 py-2 rounded-lg border border-zinc-700 text-xs font-medium text-zinc-300 hover:text-white transition">Cancel</button>
+          <button type="submit" class="px-5 py-2 rounded-lg bg-[#FFD700] hover:bg-yellow-400 text-black font-bold text-xs uppercase tracking-wider transition">Save Trade</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- MODAL: MANAGE / ADD YEARS -->
+  <div id="yearModal" class="fixed inset-0 z-50 hidden items-center justify-center bg-black/75 backdrop-blur-sm p-4">
+    <div class="bg-[#121216] border border-[#FFD700]/40 rounded-2xl w-full max-w-md shadow-2xl overflow-hidden">
+      <div class="border-b border-zinc-800 px-5 py-4 flex items-center justify-between">
+        <div class="flex items-center gap-2">
+          <i data-lucide="calendar-plus" class="w-4 h-4 text-[#FFD700]"></i>
+          <h3 class="font-display text-base text-white">Manage Trading Years</h3>
+        </div>
+        <button id="closeYearModalBtn" class="p-1 rounded-lg text-zinc-400 hover:text-white hover:bg-zinc-800 transition">
+          <i data-lucide="x" class="w-4 h-4"></i>
+        </button>
+      </div>
+      <div class="p-5 space-y-4">
+        <form id="addYearForm" class="flex gap-2">
+          <input id="newYearInput" type="number" min="2020" max="2099" placeholder="e.g. 2028, 2029..." required class="flex-1 bg-[#09090B] border border-zinc-700 rounded-lg px-3 py-2 text-sm text-white focus:outline-none focus:border-[#FFD700]" />
+          <button type="submit" class="px-4 py-2 rounded-lg bg-[#FFD700] hover:bg-yellow-400 text-black font-bold text-xs uppercase tracking-wider transition">
+            + Add Year
+          </button>
+        </form>
+        <div>
+          <p class="text-[11px] uppercase tracking-wider text-zinc-500 mb-2">Active Years</p>
+          <div id="yearsListContainer" class="flex flex-wrap gap-2"></div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- SLIDE-OVER DRAWER: TRADE DETAIL -->
+  <div id="detailDrawer" class="fixed inset-y-0 right-0 z-50 w-full max-w-md bg-[#121216] border-l border-zinc-800 shadow-2xl transform translate-x-full transition-transform duration-300 flex flex-col">
+    <div class="px-6 py-4 border-b border-zinc-800 flex items-center justify-between">
+      <h3 class="font-display text-base text-white">Trade Breakdown</h3>
+      <button id="closeDrawerBtn" class="p-1.5 rounded-lg text-zinc-400 hover:text-white hover:bg-zinc-800 transition">
+        <i data-lucide="x" class="w-5 h-5"></i>
+      </button>
+    </div>
+    <div id="drawerContent" class="flex-1 overflow-y-auto p-6 space-y-5 text-sm"></div>
+  </div>
+  <div id="drawerBackdrop" class="fixed inset-0 z-40 bg-black/60 hidden"></div>
+
+  <!-- Toast Notification -->
+  <div id="toast" class="fixed bottom-5 right-5 z-[60] hidden bg-[#17171C] border border-[#FFD700]/60 text-white px-4 py-2.5 rounded-xl shadow-2xl text-xs font-medium flex items-center gap-2">
+    <i data-lucide="check-circle-2" class="w-4 h-4 text-[#FFD700]"></i>
+    <span id="toastMsg">Saved!</span>
+  </div>
+
+
+  <!-- MODAL: ADD PROP FIRM RECORD -->
+  <div id="pfModal" class="fixed inset-0 z-50 bg-black/75 hidden flex items-center justify-center p-4">
+    <div class="w-full max-w-lg bg-[#121216] border border-zinc-800 rounded-2xl p-6 shadow-2xl">
+      <div class="flex items-center justify-between mb-5">
+        <h3 id="pfModalTitle" class="font-display text-lg text-white">Add Prop Firm Record</h3>
+        <button id="closePfModalBtn" type="button" class="p-1.5 rounded-lg text-zinc-400 hover:text-white hover:bg-zinc-800">
+          <i data-lucide="x" class="w-4 h-4"></i>
+        </button>
+      </div>
+      <form id="pfForm" class="space-y-4">
+        <input type="hidden" id="pfRecordType" value="purchase" />
+        <div class="grid grid-cols-2 gap-3">
+          <div>
+            <label class="block text-[11px] uppercase tracking-wider text-zinc-400 mb-1">Firm Name</label>
+            <input id="pfFirmName" type="text" required placeholder="e.g. FTMO, FundedNext" class="w-full bg-[#09090B] border border-zinc-800 rounded-xl px-3 py-2 text-xs text-white focus:outline-none focus:border-[#FFD700]" />
+          </div>
+          <div>
+            <label class="block text-[11px] uppercase tracking-wider text-zinc-400 mb-1">Account Label</label>
+            <input id="pfAccountLabel" type="text" placeholder="e.g. 100k Evaluation" class="w-full bg-[#09090B] border border-zinc-800 rounded-xl px-3 py-2 text-xs text-white focus:outline-none focus:border-[#FFD700]" />
+          </div>
+        </div>
+        <div class="grid grid-cols-2 gap-3">
+          <div>
+            <label class="block text-[11px] uppercase tracking-wider text-zinc-400 mb-1">Date</label>
+            <input id="pfDate" type="date" required class="w-full bg-[#09090B] border border-zinc-800 rounded-xl px-3 py-2 text-xs text-white focus:outline-none focus:border-[#FFD700]" />
+          </div>
+          <div>
+            <label id="pfAmountLabel" class="block text-[11px] uppercase tracking-wider text-zinc-400 mb-1">Original Price ($)</label>
+            <input id="pfOriginal" type="number" step="0.01" required placeholder="500" class="w-full bg-[#09090B] border border-zinc-800 rounded-xl px-3 py-2 text-xs text-white focus:outline-none focus:border-[#FFD700]" />
+          </div>
+        </div>
+        <div id="pfDiscountRow" class="grid grid-cols-2 gap-3">
+          <div>
+            <label class="block text-[11px] uppercase tracking-wider text-zinc-400 mb-1">Discount Saved ($)</label>
+            <input id="pfDiscount" type="number" step="0.01" value="0" class="w-full bg-[#09090B] border border-zinc-800 rounded-xl px-3 py-2 text-xs text-white focus:outline-none focus:border-[#FFD700]" />
+          </div>
+          <div>
+            <label class="block text-[11px] uppercase tracking-wider text-zinc-400 mb-1">Net Paid ($)</label>
+            <input id="pfNetDisplay" type="text" readonly class="w-full bg-zinc-900 border border-zinc-800 rounded-xl px-3 py-2 text-xs text-[#FFD700] font-bold" value="$0.00" />
+          </div>
+        </div>
+        <div>
+          <label class="block text-[11px] uppercase tracking-wider text-zinc-400 mb-1">Proof Screenshot (optional)</label>
+          <input id="pfProofFile" type="file" accept="image/*" class="w-full text-xs text-zinc-400 file:mr-3 file:py-1.5 file:px-3 file:rounded-lg file:border-0 file:bg-[#FFD700]/15 file:text-[#FFD700] file:font-semibold hover:file:bg-[#FFD700]/25" />
+        </div>
+        <div>
+          <label class="block text-[11px] uppercase tracking-wider text-zinc-400 mb-1">Notes</label>
+          <textarea id="pfNotes" rows="2" placeholder="Optional details..." class="w-full bg-[#09090B] border border-zinc-800 rounded-xl px-3 py-2 text-xs text-white focus:outline-none focus:border-[#FFD700]"></textarea>
+        </div>
+        <button id="pfSaveBtn" type="submit" class="w-full bg-[#FFD700] hover:bg-[#e6c200] text-black font-bold text-xs py-2.5 rounded-xl transition">Save Record</button>
+      </form>
+    </div>
+  </div>
+
+  <!-- MODAL: PROOF LIGHTBOX -->
+  <div id="proofLightbox" class="fixed inset-0 z-[70] bg-black/90 hidden flex items-center justify-center p-4">
+    <button id="closeLightboxBtn" type="button" class="absolute top-4 right-4 p-2 rounded-full bg-zinc-800 text-white hover:bg-zinc-700">
+      <i data-lucide="x" class="w-5 h-5"></i>
+    </button>
+    <img id="proofLightboxImg" src="" alt="Proof Screenshot" class="max-w-full max-h-[85vh] rounded-xl border border-zinc-700 shadow-2xl" />
+  </div>
+
+  <script src="js/app.js"></script>
+  <script src="js/cloud.js"></script>
+</body>
+</html>

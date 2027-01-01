@@ -1095,8 +1095,7 @@ function renderYearly() {
       gridEl.parentElement.insertBefore(yrExtra, gridEl.nextSibling);
     }
   }
-
-  if (yrExtra) {
+if (yrExtra) {
     const bestTrade = allTrades.length
       ? allTrades.reduce((a, b) => (Number(b.pnl) > Number(a.pnl) ? b : a))
       : null;
@@ -1116,55 +1115,160 @@ function renderYearly() {
       ? activeMonths.reduce((a, b) => (b.totalPnl < a.totalPnl ? b : a))
       : null;
 
-    yrExtra.innerHTML = `
-      <div class="grid grid-cols-2 lg:grid-cols-4 gap-3">
-        <div class="bg-[#121216] border border-zinc-800/80 rounded-2xl p-4">
-          <span class="text-[11px] text-zinc-400 uppercase tracking-wider">Best Trade (${state.selectedYear})</span>
-          <div class="text-lg font-display text-emerald-400 mt-1">${bestTrade ? fmtMoney(bestTrade.pnl, true) : "$0.00"}</div>
-          <div class="text-[11px] text-zinc-500 mt-0.5">${bestTrade ? `${bestTrade.pair} ${bestTrade.direction} • ${Number(bestTrade.actualR).toFixed(2)}R` : "No trades yet"}</div>
-        </div>
-        <div class="bg-[#121216] border border-zinc-800/80 rounded-2xl p-4">
-          <span class="text-[11px] text-zinc-400 uppercase tracking-wider">Worst Trade (${state.selectedYear})</span>
-          <div class="text-lg font-display text-rose-400 mt-1">${worstTrade ? fmtMoney(worstTrade.pnl, true) : "$0.00"}</div>
-          <div class="text-[11px] text-zinc-500 mt-0.5">${worstTrade ? `${worstTrade.pair} ${worstTrade.direction} • ${Number(worstTrade.actualR).toFixed(2)}R` : "No trades yet"}</div>
-        </div>
-        <div class="bg-[#121216] border border-zinc-800/80 rounded-2xl p-4">
-          <span class="text-[11px] text-zinc-400 uppercase tracking-wider">Best Month</span>
-          <div class="text-lg font-display text-emerald-400 mt-1">${bestMonth ? fmtMoney(bestMonth.totalPnl, true) : "$0.00"}</div>
-          <div class="text-[11px] text-zinc-500 mt-0.5">${bestMonth ? `${bestMonth.name} • ${bestMonth.totalTrades} trade${bestMonth.totalTrades > 1 ? "s" : ""}` : "No trades yet"}</div>
-        </div>
-        <div class="bg-[#121216] border border-zinc-800/80 rounded-2xl p-4">
-          <span class="text-[11px] text-zinc-400 uppercase tracking-wider">Worst Month</span>
-          <div class="text-lg font-display text-rose-400 mt-1">${worstMonth ? fmtMoney(worstMonth.totalPnl, true) : "$0.00"}</div>
-          <div class="text-[11px] text-zinc-500 mt-0.5">${worstMonth ? `${worstMonth.name} • ${worstMonth.totalTrades} trade${worstMonth.totalTrades > 1 ? "s" : ""}` : "No trades yet"}</div>
-        </div>
-      </div>
+    // Monthly Trade Count & Overtrading Stats (6 trades/month cap)
+    const MONTHLY_TRADE_CAP = 6;
+    const monthlyCounts = MONTHS.map(
+      (_, idx) => getMonthTrades(state.selectedYear, idx).length,
+    );
+    const overtradedMonths = activeMonths.filter(
+      (m) => m.totalTrades > MONTHLY_TRADE_CAP,
+    ).length;
+    const avgTradesPerActiveMonth = activeMonths.length
+      ? (allTrades.length / activeMonths.length).toFixed(1)
+      : "0.0";
+    const tradeStatusLabel =
+      activeMonths.length === 0
+        ? "No Data"
+        : overtradedMonths > 0
+          ? `${overtradedMonths} Overtraded Mo.`
+          : "Within 6/mo Rule";
+    const tradeStatusCls =
+      overtradedMonths > 0
+        ? "bg-rose-500/15 text-rose-400 border-rose-500/30"
+        : "bg-emerald-500/15 text-emerald-400 border-emerald-500/30";
 
-      <div class="grid grid-cols-1 lg:grid-cols-2 gap-4">
-        <div class="bg-[#121216] border border-zinc-800/80 rounded-2xl p-5">
-          <h3 class="text-sm font-bold text-white mb-1">${state.selectedYear} Cumulative Equity Curve</h3>
-          <p class="text-[11px] text-zinc-400 mb-3">Running P&L across every trade logged this year</p>
-          <div class="h-56"><canvas id="yearlyEquityChart"></canvas></div>
+    // Annual Long vs Short Stats
+    const yrLongs = allTrades.filter((t) => t.direction === "LONG");
+    const yrShorts = allTrades.filter((t) => t.direction === "SHORT");
+    const yrLongPnl = yrLongs.reduce((a, t) => a + Number(t.pnl || 0), 0);
+    const yrShortPnl = yrShorts.reduce((a, t) => a + Number(t.pnl || 0), 0);
+    const yrLongWins = yrLongs.filter((t) => Number(t.pnl) > 0).length;
+    const yrShortWins = yrShorts.filter((t) => Number(t.pnl) > 0).length;
+    const yrLongWR = yrLongs.length ? (yrLongWins / yrLongs.length) * 100 : 0;
+    const yrShortWR = yrShorts.length
+      ? (yrShortWins / yrShorts.length) * 100
+      : 0;
+
+    let biasVerdict = "Even / No trades yet";
+    let biasVerdictCls = "text-zinc-400";
+    if (allTrades.length > 0 && yrLongPnl > yrShortPnl) {
+      biasVerdict = "Longs performed better this year";
+      biasVerdictCls = "text-emerald-400";
+    } else if (allTrades.length > 0 && yrShortPnl > yrLongPnl) {
+      biasVerdict = "Shorts performed better this year";
+      biasVerdictCls = "text-rose-400";
+    }
+
+    yrExtra.innerHTML = `
+      <div class="pt-4 border-t border-zinc-800/80 space-y-6">
+        <!-- Row 1: Equity Curve & Setup P&L -->
+        <div class="grid grid-cols-1 lg:grid-cols-2 gap-4">
+          <div class="bg-[#121216] border border-zinc-800/80 rounded-2xl p-5">
+            <h3 class="text-sm font-bold text-white mb-1">${state.selectedYear} Cumulative Equity Curve</h3>
+            <p class="text-[11px] text-zinc-400 mb-3">Running P&L across every trade logged this year</p>
+            <div class="h-56"><canvas id="yearlyEquityChart"></canvas></div>
+          </div>
+          <div class="bg-[#121216] border border-zinc-800/80 rounded-2xl p-5">
+            <h3 class="text-sm font-bold text-white mb-1">Annual P&L by Setup</h3>
+            <p class="text-[11px] text-zinc-400 mb-3">Which setups are driving your yearly edge</p>
+            <div class="h-56"><canvas id="yearlySetupChart"></canvas></div>
+          </div>
         </div>
-        <div class="bg-[#121216] border border-zinc-800/80 rounded-2xl p-5">
-          <h3 class="text-sm font-bold text-white mb-1">Annual P&L by Setup</h3>
-          <p class="text-[11px] text-zinc-400 mb-3">Which setups are driving your yearly edge</p>
-          <div class="h-56"><canvas id="yearlySetupChart"></canvas></div>
+
+        <!-- Row 2: Monthly Trade Count & Long vs Short -->
+        <div class="grid grid-cols-1 lg:grid-cols-2 gap-4">
+          <div class="bg-[#121216] border border-zinc-800/80 rounded-2xl p-5">
+            <div class="flex items-start justify-between gap-2 mb-3">
+              <div>
+                <h3 class="text-sm font-bold text-white">Monthly Trade Frequency</h3>
+                <p class="text-[11px] text-zinc-400">Trades taken per month vs. your ${MONTHLY_TRADE_CAP}-trade cap</p>
+              </div>
+              <span class="text-[10px] font-bold uppercase tracking-wider px-2.5 py-1 rounded-full border ${tradeStatusCls} whitespace-nowrap">${tradeStatusLabel}</span>
+            </div>
+            <div class="h-48"><canvas id="yearlyCountChart"></canvas></div>
+            <div class="grid grid-cols-3 gap-2 mt-3 pt-3 border-t border-zinc-800/80 text-center text-xs">
+              <div class="bg-[#09090B] rounded-lg p-2 border border-zinc-800">
+                <p class="text-[10px] text-zinc-500 uppercase">Avg / Month</p>
+                <p class="font-bold text-white mt-0.5">${avgTradesPerActiveMonth}</p>
+              </div>
+              <div class="bg-[#09090B] rounded-lg p-2 border border-zinc-800">
+                <p class="text-[10px] text-zinc-500 uppercase">Active Months</p>
+                <p class="font-bold text-[#FFD700] mt-0.5">${activeMonths.length} / 12</p>
+              </div>
+              <div class="bg-[#09090B] rounded-lg p-2 border border-zinc-800">
+                <p class="text-[10px] text-zinc-500 uppercase">Overtraded Mo.</p>
+                <p class="font-bold ${overtradedMonths > 0 ? "text-rose-400" : "text-emerald-400"} mt-0.5">${overtradedMonths}</p>
+              </div>
+            </div>
+          </div>
+
+          <div class="bg-[#121216] border border-zinc-800/80 rounded-2xl p-5 flex flex-col">
+            <div class="flex items-start justify-between gap-2 mb-3">
+              <div>
+                <h3 class="text-sm font-bold text-white">Annual Long vs. Short Breakdown</h3>
+                <p class="text-[11px] text-zinc-400">Direction count, net gain, and overall win rate</p>
+              </div>
+              <span class="text-[11px] font-semibold ${biasVerdictCls}">${biasVerdict}</span>
+            </div>
+            <div class="grid grid-cols-1 sm:grid-cols-2 gap-4 items-center flex-1">
+              <div class="h-44"><canvas id="yearlyDirectionChart"></canvas></div>
+              <div class="space-y-2.5 text-xs">
+                <div class="bg-[#09090B] p-3 rounded-xl border border-zinc-800">
+                  <div class="flex justify-between items-center mb-1">
+                    <span class="font-bold text-emerald-400 uppercase tracking-wider text-[10px]">Longs (${yrLongs.length})</span>
+                    <span class="text-zinc-400">WR: <strong class="text-white">${yrLongWR.toFixed(1)}%</strong></span>
+                  </div>
+                  <div class="text-base font-display ${yrLongPnl >= 0 ? "text-emerald-400" : "text-rose-400"}">${fmtMoney(yrLongPnl, true)}</div>
+                  <div class="text-[10px] text-zinc-500 mt-0.5">${yrLongWins}W / ${yrLongs.length - yrLongWins}L</div>
+                </div>
+                <div class="bg-[#09090B] p-3 rounded-xl border border-zinc-800">
+                  <div class="flex justify-between items-center mb-1">
+                    <span class="font-bold text-rose-400 uppercase tracking-wider text-[10px]">Shorts (${yrShorts.length})</span>
+                    <span class="text-zinc-400">WR: <strong class="text-white">${yrShortWR.toFixed(1)}%</strong></span>
+                  </div>
+                  <div class="text-base font-display ${yrShortPnl >= 0 ? "text-emerald-400" : "text-rose-400"}">${fmtMoney(yrShortPnl, true)}</div>
+                  <div class="text-[10px] text-zinc-500 mt-0.5">${yrShortWins}W / ${yrShorts.length - yrShortWins}L</div>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Row 3: Distinct Highlight Cards (moved below charts) -->
+        <div>
+          <p class="text-[11px] uppercase tracking-widest text-zinc-500 font-semibold mb-3">${state.selectedYear} Annual Highlights</p>
+          <div class="grid grid-cols-2 lg:grid-cols-4 gap-3">
+            <div class="bg-[#0d0d11] border border-emerald-500/25 rounded-2xl p-4">
+              <span class="text-[10px] text-zinc-400 uppercase tracking-wider">Best Trade</span>
+              <div class="text-lg font-display text-emerald-400 mt-1">${bestTrade ? fmtMoney(bestTrade.pnl, true) : "$0.00"}</div>
+              <div class="text-[11px] text-zinc-500 mt-0.5">${bestTrade ? `${bestTrade.pair} ${bestTrade.direction} • ${Number(bestTrade.actualR).toFixed(2)}R` : "No trades yet"}</div>
+            </div>
+            <div class="bg-[#0d0d11] border border-rose-500/25 rounded-2xl p-4">
+              <span class="text-[10px] text-zinc-400 uppercase tracking-wider">Worst Trade</span>
+              <div class="text-lg font-display text-rose-400 mt-1">${worstTrade ? fmtMoney(worstTrade.pnl, true) : "$0.00"}</div>
+              <div class="text-[11px] text-zinc-500 mt-0.5">${worstTrade ? `${worstTrade.pair} ${worstTrade.direction} • ${Number(worstTrade.actualR).toFixed(2)}R` : "No trades yet"}</div>
+            </div>
+            <div class="bg-[#0d0d11] border border-[#FFD700]/25 rounded-2xl p-4">
+              <span class="text-[10px] text-zinc-400 uppercase tracking-wider">Best Month</span>
+              <div class="text-lg font-display text-emerald-400 mt-1">${bestMonth ? fmtMoney(bestMonth.totalPnl, true) : "$0.00"}</div>
+              <div class="text-[11px] text-zinc-500 mt-0.5">${bestMonth ? `${bestMonth.name} • ${bestMonth.totalTrades} trade${bestMonth.totalTrades > 1 ? "s" : ""}` : "No trades yet"}</div>
+            </div>
+            <div class="bg-[#0d0d11] border border-zinc-800 rounded-2xl p-4">
+              <span class="text-[10px] text-zinc-400 uppercase tracking-wider">Worst Month</span>
+              <div class="text-lg font-display text-rose-400 mt-1">${worstMonth ? fmtMoney(worstMonth.totalPnl, true) : "$0.00"}</div>
+              <div class="text-[11px] text-zinc-500 mt-0.5">${worstMonth ? `${worstMonth.name} • ${worstMonth.totalTrades} trade${worstMonth.totalTrades > 1 ? "s" : ""}` : "No trades yet"}</div>
+            </div>
+          </div>
         </div>
       </div>
     `;
 
-    // Build Annual Cumulative Equity Curve
+    // 1. Annual Cumulative Equity Curve
     let runYr = 0;
     const yrEqLabels = ["Start", ...allTrades.map((t, i) => `#${i + 1}`)];
-    const yrEqData = [
-      0,
-      ...allTrades.map((t) => (runYr += Number(t.pnl || 0))),
-    ];
+    const yrEqData = [0, ...allTrades.map((t) => (runYr += Number(t.pnl || 0)))];
     if (charts.yearlyEquity) charts.yearlyEquity.destroy();
-    const yEqCtx = document
-      .getElementById("yearlyEquityChart")
-      .getContext("2d");
+    const yEqCtx = document.getElementById("yearlyEquityChart").getContext("2d");
     const yGrad = yEqCtx.createLinearGradient(0, 0, 0, 220);
     yGrad.addColorStop(0, "rgba(255, 215, 0, 0.30)");
     yGrad.addColorStop(1, "rgba(255, 215, 0, 0.0)");
@@ -1203,7 +1307,7 @@ function renderYearly() {
       },
     });
 
-    // Build Annual P&L by Setup Chart
+    // 2. Annual P&L by Setup Chart
     const setupMap = {};
     allTrades.forEach((t) => {
       const k = t.setup || "Other";
@@ -1246,8 +1350,94 @@ function renderYearly() {
         },
       },
     );
+
+    // 3. Monthly Trade Frequency Bar Chart (with 6/mo rule cap line)
+    if (charts.yearlyCount) charts.yearlyCount.destroy();
+    charts.yearlyCount = new Chart(
+      document.getElementById("yearlyCountChart"),
+      {
+        type: "bar",
+        data: {
+          labels: MONTHS,
+          datasets: [
+            {
+              label: "Trades Taken",
+              data: monthlyCounts,
+              backgroundColor: monthlyCounts.map((c) =>
+                c === 0
+                  ? "#27272a"
+                  : c > MONTHLY_TRADE_CAP
+                    ? "#f43f5e"
+                    : "#FFD700",
+              ),
+              borderRadius: 5,
+            },
+            {
+              label: `${MONTHLY_TRADE_CAP}/mo Limit`,
+              data: MONTHS.map(() => MONTHLY_TRADE_CAP),
+              type: "line",
+              borderColor: "rgba(244, 63, 94, 0.7)",
+              borderDash: [5, 5],
+              borderWidth: 1.5,
+              pointRadius: 0,
+              fill: false,
+            },
+          ],
+        },
+        options: {
+          responsive: true,
+          maintainAspectRatio: false,
+          plugins: {
+            legend: {
+              display: true,
+              position: "bottom",
+              labels: { color: "#a1a1aa", boxWidth: 10, font: { size: 10 } },
+            },
+          },
+          scales: {
+            x: { grid: { display: false }, ticks: { color: "#a1a1aa" } },
+            y: {
+              beginAtZero: true,
+              suggestedMax: Math.max(MONTHLY_TRADE_CAP + 2, ...monthlyCounts),
+              grid: { color: "#1f1f24" },
+              ticks: { color: "#a1a1aa", stepSize: 2 },
+            },
+          },
+        },
+      },
+    );
+
+    // 4. Annual Long vs Short Doughnut Chart
+    if (charts.yearlyDirection) charts.yearlyDirection.destroy();
+    charts.yearlyDirection = new Chart(
+      document.getElementById("yearlyDirectionChart"),
+      {
+        type: "doughnut",
+        data: {
+          labels: ["Long", "Short"],
+          datasets: [
+            {
+              data: [yrLongs.length, yrShorts.length],
+              backgroundColor: ["#10b981", "#f43f5e"],
+              borderColor: "#121216",
+              borderWidth: 3,
+            },
+          ],
+        },
+        options: {
+          responsive: true,
+          maintainAspectRatio: false,
+          cutout: "66%",
+          plugins: {
+            legend: {
+              position: "bottom",
+              labels: { color: "#e4e4e7", boxWidth: 10, font: { size: 11 } },
+            },
+          },
+        },
+      },
+    );
   }
-}
 
 function openYearModal() {
   renderYearsList();

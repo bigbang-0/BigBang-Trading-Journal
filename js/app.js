@@ -693,7 +693,6 @@ function renderDashboard() {
     const y = Number(parts[0]);
     const m = Number(parts[1]);
     if (
-      y < state.selectedYear ||
       (y === state.selectedYear && m <= state.selectedMonth)
     ) {
       cumulativePnl += monthTrades.reduce(
@@ -1069,7 +1068,144 @@ function renderYearly() {
           ticks: { color: "#a1a1aa", callback: (v) => "$" + v },
         },
       },
-    },
+    
+    }// --- Advanced Yearly Insights & Visual Charts ---
+  let yrExtra = document.getElementById("yearlyExtrasSection");
+  if (!yrExtra) {
+    yrExtra = document.createElement("div");
+    yrExtra.id = "yearlyExtrasSection";
+    yrExtra.className = "mt-6 space-y-6";
+    const gridEl = document.getElementById("yearlyMonthsGrid");
+    if (gridEl && gridEl.parentElement) {
+      gridEl.parentElement.insertBefore(yrExtra, gridEl.nextSibling);
+    }
+  }
+
+  if (yrExtra) {
+    const bestTrade = allTrades.length
+      ? allTrades.reduce((a, b) => (Number(b.pnl) > Number(a.pnl) ? b : a))
+      : null;
+    const worstTrade = allTrades.length
+      ? allTrades.reduce((a, b) => (Number(b.pnl) < Number(a.pnl) ? b : a))
+      : null;
+
+    const activeMonths = MONTHS.map((name, idx) => ({
+      name: FULL_MONTHS[idx],
+      ...computeStats(getMonthTrades(state.selectedYear, idx)),
+    })).filter((m) => m.totalTrades > 0);
+
+    const bestMonth = activeMonths.length
+      ? activeMonths.reduce((a, b) => (b.totalPnl > a.totalPnl ? b : a))
+      : null;
+    const worstMonth = activeMonths.length
+      ? activeMonths.reduce((a, b) => (b.totalPnl < a.totalPnl ? b : a))
+      : null;
+
+    yrExtra.innerHTML = `
+      <div class="grid grid-cols-2 lg:grid-cols-4 gap-3">
+        <div class="bg-[#121216] border border-zinc-800/80 rounded-2xl p-4">
+          <span class="text-[11px] text-zinc-400 uppercase tracking-wider">Best Trade (${state.selectedYear})</span>
+          <div class="text-lg font-display text-emerald-400 mt-1">${bestTrade ? fmtMoney(bestTrade.pnl, true) : "$0.00"}</div>
+          <div class="text-[11px] text-zinc-500 mt-0.5">${bestTrade ? `${bestTrade.pair} ${bestTrade.direction} • ${Number(bestTrade.actualR).toFixed(2)}R` : "No trades yet"}</div>
+        </div>
+        <div class="bg-[#121216] border border-zinc-800/80 rounded-2xl p-4">
+          <span class="text-[11px] text-zinc-400 uppercase tracking-wider">Worst Trade (${state.selectedYear})</span>
+          <div class="text-lg font-display text-rose-400 mt-1">${worstTrade ? fmtMoney(worstTrade.pnl, true) : "$0.00"}</div>
+          <div class="text-[11px] text-zinc-500 mt-0.5">${worstTrade ? `${worstTrade.pair} ${worstTrade.direction} • ${Number(worstTrade.actualR).toFixed(2)}R` : "No trades yet"}</div>
+        </div>
+        <div class="bg-[#121216] border border-zinc-800/80 rounded-2xl p-4">
+          <span class="text-[11px] text-zinc-400 uppercase tracking-wider">Best Month</span>
+          <div class="text-lg font-display text-emerald-400 mt-1">${bestMonth ? fmtMoney(bestMonth.totalPnl, true) : "$0.00"}</div>
+          <div class="text-[11px] text-zinc-500 mt-0.5">${bestMonth ? `${bestMonth.name} • ${bestMonth.totalTrades} trade${bestMonth.totalTrades > 1 ? "s" : ""}` : "No trades yet"}</div>
+        </div>
+        <div class="bg-[#121216] border border-zinc-800/80 rounded-2xl p-4">
+          <span class="text-[11px] text-zinc-400 uppercase tracking-wider">Worst Month</span>
+          <div class="text-lg font-display text-rose-400 mt-1">${worstMonth ? fmtMoney(worstMonth.totalPnl, true) : "$0.00"}</div>
+          <div class="text-[11px] text-zinc-500 mt-0.5">${worstMonth ? `${worstMonth.name} • ${worstMonth.totalTrades} trade${worstMonth.totalTrades > 1 ? "s" : ""}` : "No trades yet"}</div>
+        </div>
+      </div>
+
+      <div class="grid grid-cols-1 lg:grid-cols-2 gap-4">
+        <div class="bg-[#121216] border border-zinc-800/80 rounded-2xl p-5">
+          <h3 class="text-sm font-bold text-white mb-1">${state.selectedYear} Cumulative Equity Curve</h3>
+          <p class="text-[11px] text-zinc-400 mb-3">Running P&L across every trade logged this year</p>
+          <div class="h-56"><canvas id="yearlyEquityChart"></canvas></div>
+        </div>
+        <div class="bg-[#121216] border border-zinc-800/80 rounded-2xl p-5">
+          <h3 class="text-sm font-bold text-white mb-1">Annual P&L by Setup</h3>
+          <p class="text-[11px] text-zinc-400 mb-3">Which setups are driving your yearly edge</p>
+          <div class="h-56"><canvas id="yearlySetupChart"></canvas></div>
+        </div>
+      </div>
+    `;
+
+    // Build Annual Cumulative Equity Curve
+    let runYr = 0;
+    const yrEqLabels = ["Start", ...allTrades.map((t, i) => `#${i + 1}`)];
+    const yrEqData = [0, ...allTrades.map((t) => (runYr += Number(t.pnl || 0)))];
+    if (charts.yearlyEquity) charts.yearlyEquity.destroy();
+    const yEqCtx = document.getElementById("yearlyEquityChart").getContext("2d");
+    const yGrad = yEqCtx.createLinearGradient(0, 0, 0, 220);
+    yGrad.addColorStop(0, "rgba(255, 215, 0, 0.30)");
+    yGrad.addColorStop(1, "rgba(255, 215, 0, 0.0)");
+    charts.yearlyEquity = new Chart(yEqCtx, {
+      type: "line",
+      data: {
+        labels: yrEqLabels,
+        datasets: [{
+          data: yrEqData,
+          borderColor: "#FFD700",
+          backgroundColor: yGrad,
+          borderWidth: 2.5,
+          fill: true,
+          tension: 0.35,
+          pointRadius: 3,
+          pointBackgroundColor: "#09090B",
+          pointBorderColor: "#FFD700",
+        }],
+      },
+      options: {
+        responsive: true,
+        maintainAspectRatio: false,
+        plugins: { legend: { display: false } },
+        scales: {
+          x: { grid: { color: "#1f1f24" }, ticks: { color: "#a1a1aa", font: { size: 10 } } },
+          y: { grid: { color: "#1f1f24" }, ticks: { color: "#a1a1aa", callback: (v) => "$" + v } },
+        },
+      },
+    });
+
+    // Build Annual P&L by Setup Chart
+    const setupMap = {};
+    allTrades.forEach((t) => {
+      const k = t.setup || "Other";
+      setupMap[k] = (setupMap[k] || 0) + Number(t.pnl || 0);
+    });
+    const setupLabels = Object.keys(setupMap);
+    const setupVals = Object.values(setupMap);
+    if (charts.yearlySetup) charts.yearlySetup.destroy();
+    charts.yearlySetup = new Chart(document.getElementById("yearlySetupChart"), {
+      type: "bar",
+      data: {
+        labels: setupLabels.length ? setupLabels : ["No data"],
+        datasets: [{
+          data: setupVals.length ? setupVals : [0],
+          backgroundColor: setupVals.map((v) => (v >= 0 ? "#10b981" : "#f43f5e")),
+          borderRadius: 6,
+        }],
+      },
+      options: {
+        indexAxis: "y",
+        responsive: true,
+        maintainAspectRatio: false,
+        plugins: { legend: { display: false } },
+        scales: {
+          x: { grid: { color: "#1f1f24" }, ticks: { color: "#a1a1aa", callback: (v) => "$" + v } },
+          y: { grid: { display: false }, ticks: { color: "#e4e4e7", font: { size: 11 } } },
+        },
+      },
+    });
+  },
   });
 
   document.getElementById("yearlyMonthsGrid").innerHTML = FULL_MONTHS.map(

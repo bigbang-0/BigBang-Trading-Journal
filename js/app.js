@@ -680,17 +680,26 @@ function renderDashboard() {
   const p2Target = state.settings.phase2Target || 4000;
   const fundedRef = state.settings.maxDrawdown || 4000; // Actual capital at risk (8% of $50k)
 
-  // Waterfall progression: P1 -> P2 -> Funded
-  const p1Earned = Math.max(0, Math.min(s.totalPnl, p1Target));
-  const p1Pct = (p1Earned / p1Target) * 100;
-  const p1Passed = s.totalPnl >= p1Target;
+  // Sum P&L of ALL trades up to and including the currently selected year/month
+  const selectedKey = `${state.selectedYear}-${String(state.selectedMonth + 1).padStart(2, "0")}`;
+  const cumulativePnl = (state.trades || [])
+    .filter((t) => {
+      if (!t.date) return false;
+      return t.date.slice(0, 7) <= selectedKey; // "YYYY-MM" string comparison
+    })
+    .reduce((sum, t) => sum + (parseFloat(t.pnl) || 0), 0);
 
-  const p2Pool = Math.max(0, s.totalPnl - p1Target);
+  // Waterfall progression using cumulativePnl: P1 -> P2 -> Funded
+  const p1Earned = Math.max(0, Math.min(cumulativePnl, p1Target));
+  const p1Pct = (p1Earned / p1Target) * 100;
+  const p1Passed = cumulativePnl >= p1Target;
+
+  const p2Pool = Math.max(0, cumulativePnl - p1Target);
   const p2Earned = Math.min(p2Pool, p2Target);
   const p2Pct = (p2Earned / p2Target) * 100;
   const p2Passed = p1Passed && p2Pool >= p2Target;
 
-  const fundedEarned = Math.max(0, s.totalPnl - (p1Target + p2Target));
+  const fundedEarned = Math.max(0, cumulativePnl - (p1Target + p2Target));
   const fundedPct = (fundedEarned / fundedRef) * 100; // Uncapped percentage
   const fundedBarW = Math.min(100, fundedPct); // Visual bar caps at 100%
   const fundedMult = fundedEarned / fundedRef; // e.g. 2.00x capital
@@ -751,6 +760,145 @@ function renderDashboard() {
       <div class="bg-[#09090B] p-2.5 rounded-lg border border-zinc-800"><span class="text-zinc-400 block text-[10px]">Largest Loss</span><span class="text-rose-400 font-bold">${fmtMoney(s.largestLoss)}</span></div>
       <div class="bg-[#09090B] p-2.5 rounded-lg border border-zinc-800"><span class="text-zinc-400 block text-[10px]">Max Drawdown Limit</span><span class="text-white font-bold">${fmtMoney(state.settings.maxDrawdown)}</span></div>
       <div class="bg-[#09090B] p-2.5 rounded-lg border border-zinc-800"><span class="text-zinc-400 block text-[10px]">Max Consec. Losses</span><span class="text-[#FFD700] font-bold">${s.maxConsecLoss}</span></div>
+    </div>
+  `;
+
+  // --- GFT-Style Extra Insights & Monthly P&L Calendar ---
+  let extraEl = document.getElementById("gftExtrasSection");
+  if (!extraEl) {
+    extraEl = document.createElement("div");
+    extraEl.id = "gftExtrasSection";
+    extraEl.className = "mt-6 space-y-6";
+    const propCard =
+      document.getElementById("propProgressPanel").closest(".grid") ||
+      document.getElementById("propProgressPanel").parentElement.parentElement;
+    propCard.parentElement.insertBefore(extraEl, propCard.nextSibling);
+  }
+
+  // 1. Best & Worst Month for the selected year
+  const yearTrades = (state.trades || []).filter(
+    (t) => t.date && t.date.startsWith(`${state.selectedYear}-`),
+  );
+  const byMonth = {};
+  yearTrades.forEach((t) => {
+    const mIdx = parseInt(t.date.slice(5, 7), 10) - 1;
+    if (!byMonth[mIdx]) byMonth[mIdx] = { pnl: 0, count: 0, wins: 0 };
+    const p = parseFloat(t.pnl) || 0;
+    byMonth[mIdx].pnl += p;
+    byMonth[mIdx].count += 1;
+    if (p > 0) byMonth[mIdx].wins += 1;
+  });
+  const monthEntries = Object.entries(byMonth).map(([m, d]) => ({
+    month: parseInt(m, 10),
+    ...d,
+  }));
+  const bestMonth = monthEntries.length
+    ? monthEntries.reduce((a, b) => (b.pnl > a.pnl ? b : a))
+    : null;
+  const worstMonth = monthEntries.length
+    ? monthEntries.reduce((a, b) => (b.pnl < a.pnl ? b : a))
+    : null;
+
+  // 2. Longest Win & Loss Streaks (across selected month's trades)
+  const monthTradesSorted = (state.trades || [])
+    .filter((t) => t.date && t.date.startsWith(selectedKey))
+    .sort((a, b) => a.date.localeCompare(b.date));
+
+  let maxWinStreak = 0,
+    maxLossStreak = 0,
+    curWin = 0,
+    curLoss = 0;
+  monthTradesSorted.forEach((t) => {
+    const p = parseFloat(t.pnl) || 0;
+    if (p > 0) {
+      curWin++;
+      curLoss = 0;
+      maxWinStreak = Math.max(maxWinStreak, curWin);
+    } else if (p < 0) {
+      curLoss++;
+      curWin = 0;
+      maxLossStreak = Math.max(maxLossStreak, curLoss);
+    }
+  });
+
+  // 3. Daily P&L map for the Calendar Grid
+  const byDay = {};
+  monthTradesSorted.forEach((t) => {
+    const d = parseInt(t.date.slice(8, 10), 10);
+    if (!byDay[d]) byDay[d] = { pnl: 0, count: 0 };
+    byDay[d].pnl += parseFloat(t.pnl) || 0;
+    byDay[d].count += 1;
+  });
+  const tradingDays = Object.keys(byDay).length;
+  const winDays = Object.values(byDay).filter((d) => d.pnl > 0).length;
+  const dayWinRate = tradingDays
+    ? ((winDays / tradingDays) * 100).toFixed(1)
+    : "0.0";
+
+  // Build Calendar Cells
+  const firstDayOfWeek =
+    (new Date(state.selectedYear, state.selectedMonth, 1).getDay() + 6) % 7; // Mon=0..Sun=6
+  const daysInMonth = new Date(
+    state.selectedYear,
+    state.selectedMonth + 1,
+    0,
+  ).getDate();
+  let calCells = "";
+  for (let i = 0; i < firstDayOfWeek; i++) {
+    calCells += `<div class="h-16 rounded-lg bg-[#09090B]/40 border border-zinc-900"></div>`;
+  }
+  for (let d = 1; d <= daysInMonth; d++) {
+    const info = byDay[d];
+    const boxCls = !info
+      ? "bg-[#09090B] border-zinc-800/80 text-zinc-500"
+      : info.pnl > 0
+        ? "bg-emerald-950/50 border-emerald-500/40 text-emerald-400"
+        : info.pnl < 0
+          ? "bg-rose-950/50 border-rose-500/40 text-rose-400"
+          : "bg-zinc-900 border-zinc-700 text-zinc-300";
+    calCells += `
+      <div class="h-16 p-1.5 rounded-lg border ${boxCls} flex flex-col justify-between">
+        <span class="text-[10px] opacity-75">${String(d).padStart(2, "0")}</span>
+        ${info ? `<div class="text-right leading-tight"><div class="text-[11px] font-bold">${info.pnl >= 0 ? "+" : ""}${fmtMoney(info.pnl)}</div><div class="text-[9px] text-zinc-400">${info.count} trade${info.count > 1 ? "s" : ""}</div></div>` : ""}
+      </div>`;
+  }
+
+  extraEl.innerHTML = `
+    <div class="grid grid-cols-2 lg:grid-cols-4 gap-3">
+      <div class="bg-[#121215] border border-zinc-800 rounded-xl p-4">
+        <span class="text-[11px] text-zinc-400 uppercase tracking-wider">Best Month (${state.selectedYear})</span>
+        <div class="text-lg font-bold text-emerald-400 mt-1">${bestMonth ? fmtMoney(bestMonth.pnl) : "$0.00"}</div>
+        <div class="text-[11px] text-zinc-500 mt-0.5">${bestMonth ? `${FULL_MONTHS[bestMonth.month]} • ${bestMonth.count} trades` : "No trades yet"}</div>
+      </div>
+      <div class="bg-[#121215] border border-zinc-800 rounded-xl p-4">
+        <span class="text-[11px] text-zinc-400 uppercase tracking-wider">Worst Month (${state.selectedYear})</span>
+        <div class="text-lg font-bold text-rose-400 mt-1">${worstMonth ? fmtMoney(worstMonth.pnl) : "$0.00"}</div>
+        <div class="text-[11px] text-zinc-500 mt-0.5">${worstMonth ? `${FULL_MONTHS[worstMonth.month]} • ${worstMonth.count} trades` : "No trades yet"}</div>
+      </div>
+      <div class="bg-[#121215] border border-zinc-800 rounded-xl p-4">
+        <span class="text-[11px] text-zinc-400 uppercase tracking-wider">Max Win / Loss Streak</span>
+        <div class="text-lg font-bold mt-1"><span class="text-emerald-400">${maxWinStreak}W</span> <span class="text-zinc-600">/</span> <span class="text-rose-400">${maxLossStreak}L</span></div>
+        <div class="text-[11px] text-zinc-500 mt-0.5">${FULL_MONTHS[state.selectedMonth]} consecutive trades</div>
+      </div>
+      <div class="bg-[#121215] border border-zinc-800 rounded-xl p-4">
+        <span class="text-[11px] text-zinc-400 uppercase tracking-wider">Profitable Days</span>
+        <div class="text-lg font-bold text-[#FFD700] mt-1">${dayWinRate}%</div>
+        <div class="text-[11px] text-zinc-500 mt-0.5">${winDays} win day${winDays === 1 ? "" : "s"} of ${tradingDays} trading day${tradingDays === 1 ? "" : "s"}</div>
+      </div>
+    </div>
+
+    <div class="bg-[#121215] border border-zinc-800 rounded-xl p-4">
+      <div class="flex items-center justify-between mb-3">
+        <div>
+          <h3 class="text-sm font-bold text-white">${FULL_MONTHS[state.selectedMonth]} ${state.selectedYear} Trading Calendar</h3>
+          <p class="text-[11px] text-zinc-400">Daily P&L and execution count</p>
+        </div>
+        <span class="text-[11px] px-2.5 py-1 rounded-full bg-zinc-900 border border-zinc-800 text-zinc-300">${tradingDays} Trading Days</span>
+      </div>
+      <div class="grid grid-cols-7 gap-1.5 text-center text-[10px] text-zinc-500 uppercase mb-1.5">
+        <div>Mon</div><div>Tue</div><div>Wed</div><div>Thu</div><div>Fri</div><div>Sat</div><div>Sun</div>
+      </div>
+      <div class="grid grid-cols-7 gap-1.5">${calCells}</div>
     </div>
   `;
 

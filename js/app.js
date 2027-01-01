@@ -1095,7 +1095,8 @@ function renderYearly() {
       gridEl.parentElement.insertBefore(yrExtra, gridEl.nextSibling);
     }
   }
-if (yrExtra) {
+
+  if (yrExtra) {
     const bestTrade = allTrades.length
       ? allTrades.reduce((a, b) => (Number(b.pnl) > Number(a.pnl) ? b : a))
       : null;
@@ -1266,9 +1267,14 @@ if (yrExtra) {
     // 1. Annual Cumulative Equity Curve
     let runYr = 0;
     const yrEqLabels = ["Start", ...allTrades.map((t, i) => `#${i + 1}`)];
-    const yrEqData = [0, ...allTrades.map((t) => (runYr += Number(t.pnl || 0)))];
+    const yrEqData = [
+      0,
+      ...allTrades.map((t) => (runYr += Number(t.pnl || 0))),
+    ];
     if (charts.yearlyEquity) charts.yearlyEquity.destroy();
-    const yEqCtx = document.getElementById("yearlyEquityChart").getContext("2d");
+    const yEqCtx = document
+      .getElementById("yearlyEquityChart")
+      .getContext("2d");
     const yGrad = yEqCtx.createLinearGradient(0, 0, 0, 220);
     yGrad.addColorStop(0, "rgba(255, 215, 0, 0.30)");
     yGrad.addColorStop(1, "rgba(255, 215, 0, 0.0)");
@@ -1438,6 +1444,7 @@ if (yrExtra) {
       },
     );
   }
+}
 
 function openYearModal() {
   renderYearsList();

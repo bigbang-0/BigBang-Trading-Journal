@@ -27,6 +27,7 @@ const FULL_MONTHS = [
   "November",
   "December",
 ];
+const GRADES = ["A+", "A", "B", "C"];
 
 const DEFAULT_DATA = {
   years: [2025, 2026, 2027],
@@ -48,7 +49,7 @@ const DEFAULT_DATA = {
         pair: "BTC",
         risk: 400,
         lot: 0.29,
-        quality: "B+",
+        quality: "B",
         pnl: -487.25,
         rr: "1:5.7",
         actualR: -1.22,
@@ -86,7 +87,7 @@ const DEFAULT_DATA = {
         pair: "BTC",
         risk: 400,
         lot: 0.28,
-        quality: "B+",
+        quality: "B",
         pnl: 278.9,
         rr: "1:2",
         actualR: 0.7,
@@ -105,7 +106,7 @@ const DEFAULT_DATA = {
         pair: "BTC",
         risk: 400,
         lot: 0.53,
-        quality: "B+",
+        quality: "B",
         pnl: -423.21,
         rr: "1:3",
         actualR: -1.06,
@@ -181,6 +182,34 @@ function parseTradeDay(dateStr) {
   if (/^\d{4}-\d{2}-\d{2}/.test(s)) return parseInt(s.slice(8, 10), 10);
   const m = s.match(/\d+/);
   return m ? parseInt(m[0], 10) : null;
+}
+
+function normalizeGrade(q) {
+  const s = String(q || "")
+    .trim()
+    .toUpperCase();
+  if (s === "A+") return "A+";
+  if (s === "A") return "A";
+  if (s === "B" || s === "B+") return "B";
+  if (s === "C" || s === "C+") return "C";
+  return "C";
+}
+
+function computeGradeStats(trades) {
+  return GRADES.map((g) => {
+    const list = trades.filter((t) => normalizeGrade(t.quality) === g);
+    const wins = list.filter((t) => Number(t.pnl) > 0).length;
+    const pnl = list.reduce((a, t) => a + Number(t.pnl || 0), 0);
+    const wr = list.length ? (wins / list.length) * 100 : 0;
+    return {
+      grade: g,
+      count: list.length,
+      wins,
+      losses: list.length - wins,
+      pnl,
+      wr,
+    };
+  });
 }
 
 function fmtMoney(val, showPlus = false) {
@@ -770,7 +799,7 @@ function renderDashboard() {
     </div>
   `;
 
-  // --- GFT-Style Extra Insights & Monthly P&L Calendar ---
+  // --- GFT-Style Extra Insights, Monthly P&L Calendar & Grade Performance ---
   let extraEl = document.getElementById("gftExtrasSection");
   if (!extraEl && propPanel) {
     extraEl = document.createElement("div");
@@ -859,6 +888,8 @@ function renderDashboard() {
         </div>`;
     }
 
+    const mGradeStats = computeGradeStats(trades);
+
     extraEl.innerHTML = `
       <div class="grid grid-cols-2 lg:grid-cols-4 gap-3">
         <div class="bg-[#121216] border border-zinc-800/80 rounded-xl p-4">
@@ -896,7 +927,118 @@ function renderDashboard() {
         </div>
         <div class="grid grid-cols-7 gap-1.5">${calCells}</div>
       </div>
+
+      <div class="bg-[#121216] border border-zinc-800/80 rounded-2xl p-5">
+        <div class="flex items-center justify-between mb-4">
+          <div>
+            <h3 class="text-sm font-bold text-white">${FULL_MONTHS[state.selectedMonth]} ${state.selectedYear} Setup Grade Performance</h3>
+            <p class="text-[11px] text-zinc-400">Trade distribution, cumulative P&L, and win rate across A+, A, B & C</p>
+          </div>
+          <span class="text-[11px] px-2.5 py-1 rounded-full bg-zinc-900 border border-zinc-800 text-zinc-300">${trades.length} Total Trades</span>
+        </div>
+        <div class="grid grid-cols-1 lg:grid-cols-2 gap-4 mb-4">
+          <div class="h-44"><canvas id="monthlyGradeCountChart"></canvas></div>
+          <div class="h-44"><canvas id="monthlyGradePnlChart"></canvas></div>
+        </div>
+        <div class="grid grid-cols-2 lg:grid-cols-4 gap-3 text-xs">
+          ${mGradeStats
+            .map(
+              (g) => `
+            <div class="bg-[#09090B] border border-zinc-800 rounded-xl p-3">
+              <div class="flex items-center justify-between mb-1">
+                <span class="px-2 py-0.5 rounded bg-[#FFD700]/15 text-[#FFD700] font-bold">${g.grade}</span>
+                <span class="text-zinc-400">${g.count} trade${g.count === 1 ? "" : "s"}</span>
+              </div>
+              <div class="text-base font-display ${g.pnl > 0 ? "text-emerald-400" : g.pnl < 0 ? "text-rose-400" : "text-zinc-500"}">${fmtMoney(g.pnl, true)}</div>
+              <div class="text-[10px] text-zinc-500 mt-0.5">Win rate: <strong class="text-zinc-200">${g.wr.toFixed(1)}%</strong> (${g.wins}W / ${g.losses}L)</div>
+            </div>
+          `,
+            )
+            .join("")}
+        </div>
+      </div>
     `;
+
+    if (charts.monthlyGradeCount) charts.monthlyGradeCount.destroy();
+    charts.monthlyGradeCount = new Chart(
+      document.getElementById("monthlyGradeCountChart"),
+      {
+        type: "bar",
+        data: {
+          labels: mGradeStats.map((g) => g.grade),
+          datasets: [
+            {
+              label: "Trades Taken",
+              data: mGradeStats.map((g) => g.count),
+              backgroundColor: ["#FFD700", "#10b981", "#3b82f6", "#f43f5e"],
+              borderRadius: 6,
+            },
+          ],
+        },
+        options: {
+          responsive: true,
+          maintainAspectRatio: false,
+          plugins: {
+            legend: { display: false },
+            title: {
+              display: true,
+              text: "Trades Taken by Grade",
+              color: "#a1a1aa",
+              font: { size: 11 },
+            },
+          },
+          scales: {
+            x: { grid: { display: false }, ticks: { color: "#e4e4e7" } },
+            y: {
+              beginAtZero: true,
+              grid: { color: "#1f1f24" },
+              ticks: { color: "#a1a1aa", stepSize: 1 },
+            },
+          },
+        },
+      },
+    );
+
+    if (charts.monthlyGradePnl) charts.monthlyGradePnl.destroy();
+    charts.monthlyGradePnl = new Chart(
+      document.getElementById("monthlyGradePnlChart"),
+      {
+        type: "bar",
+        data: {
+          labels: mGradeStats.map((g) => g.grade),
+          datasets: [
+            {
+              label: "Net P&L ($)",
+              data: mGradeStats.map((g) => g.pnl),
+              backgroundColor: mGradeStats.map((g) =>
+                g.pnl >= 0 ? "#10b981" : "#f43f5e",
+              ),
+              borderRadius: 6,
+            },
+          ],
+        },
+        options: {
+          responsive: true,
+          maintainAspectRatio: false,
+          plugins: {
+            legend: { display: false },
+            title: {
+              display: true,
+              text: "Cumulative P&L by Grade ($)",
+              color: "#a1a1aa",
+              font: { size: 11 },
+            },
+          },
+          scales: {
+            x: { grid: { display: false }, ticks: { color: "#e4e4e7" } },
+            y: {
+              grid: { color: "#1f1f24" },
+              ticks: { color: "#a1a1aa", callback: (v) => "$" + v },
+            },
+          },
+        },
+      },
+    );
   }
 
   const groupBy = (key) => {
@@ -972,7 +1114,7 @@ function renderJournal() {
       <td class="px-4 py-3 font-bold text-white">${t.pair}</td>
       <td class="px-4 py-3 text-zinc-300">${fmtMoney(t.risk)}</td>
       <td class="px-4 py-3 text-zinc-300">${t.lot}</td>
-      <td class="px-4 py-3"><span class="px-1.5 py-0.5 rounded bg-[#FFD700]/15 text-[#FFD700] font-bold">${t.quality}</span></td>
+      <td class="px-4 py-3"><span class="px-1.5 py-0.5 rounded bg-[#FFD700]/15 text-[#FFD700] font-bold">${normalizeGrade(t.quality)}</span></td>
       <td class="px-4 py-3 font-bold ${t.pnl >= 0 ? "text-emerald-400" : "text-rose-400"}">${fmtMoney(t.pnl, true)}</td>
       <td class="px-4 py-3 font-semibold ${t.actualR >= 0 ? "text-emerald-400" : "text-rose-400"}">${Number(t.actualR).toFixed(2)}R</td>
       <td class="px-4 py-3 text-zinc-300">${t.setup}</td>
@@ -1160,6 +1302,8 @@ function renderYearly() {
       biasVerdictCls = "text-rose-400";
     }
 
+    const yGradeStats = computeGradeStats(allTrades);
+
     yrExtra.innerHTML = `
       <div class="pt-4 border-t border-zinc-800/80 space-y-6">
         <!-- Row 1: Equity Curve & Setup P&L -->
@@ -1235,7 +1379,38 @@ function renderYearly() {
           </div>
         </div>
 
-        <!-- Row 3: Distinct Highlight Cards (moved below charts) -->
+        <!-- Row 3: Annual Setup Grade Performance (A+, A, B, C) -->
+        <div class="bg-[#121216] border border-zinc-800/80 rounded-2xl p-5">
+          <div class="flex items-center justify-between mb-4">
+            <div>
+              <h3 class="text-sm font-bold text-white">${state.selectedYear} Annual Setup Grade Performance</h3>
+              <p class="text-[11px] text-zinc-400">Overall A+, A, B & C distribution, net P&L, and win rates for the year</p>
+            </div>
+            <span class="text-[11px] px-2.5 py-1 rounded-full bg-zinc-900 border border-zinc-800 text-zinc-300">${allTrades.length} Total Trades</span>
+          </div>
+          <div class="grid grid-cols-1 lg:grid-cols-2 gap-4 mb-4">
+            <div class="h-44"><canvas id="yearlyGradeCountChart"></canvas></div>
+            <div class="h-44"><canvas id="yearlyGradePnlChart"></canvas></div>
+          </div>
+          <div class="grid grid-cols-2 lg:grid-cols-4 gap-3 text-xs">
+            ${yGradeStats
+              .map(
+                (g) => `
+              <div class="bg-[#09090B] border border-zinc-800 rounded-xl p-3">
+                <div class="flex items-center justify-between mb-1">
+                  <span class="px-2 py-0.5 rounded bg-[#FFD700]/15 text-[#FFD700] font-bold">${g.grade}</span>
+                  <span class="text-zinc-400">${g.count} trade${g.count === 1 ? "" : "s"}</span>
+                </div>
+                <div class="text-base font-display ${g.pnl > 0 ? "text-emerald-400" : g.pnl < 0 ? "text-rose-400" : "text-zinc-500"}">${fmtMoney(g.pnl, true)}</div>
+                <div class="text-[10px] text-zinc-500 mt-0.5">Win rate: <strong class="text-zinc-200">${g.wr.toFixed(1)}%</strong> (${g.wins}W / ${g.losses}L)</div>
+              </div>
+            `,
+              )
+              .join("")}
+          </div>
+        </div>
+
+        <!-- Row 4: Distinct Highlight Cards (below charts) -->
         <div>
           <p class="text-[11px] uppercase tracking-widest text-zinc-500 font-semibold mb-3">${state.selectedYear} Annual Highlights</p>
           <div class="grid grid-cols-2 lg:grid-cols-4 gap-3">
@@ -1443,6 +1618,87 @@ function renderYearly() {
         },
       },
     );
+
+    // 5. Annual Grade Count Chart
+    if (charts.yearlyGradeCount) charts.yearlyGradeCount.destroy();
+    charts.yearlyGradeCount = new Chart(
+      document.getElementById("yearlyGradeCountChart"),
+      {
+        type: "bar",
+        data: {
+          labels: yGradeStats.map((g) => g.grade),
+          datasets: [
+            {
+              data: yGradeStats.map((g) => g.count),
+              backgroundColor: ["#FFD700", "#10b981", "#3b82f6", "#f43f5e"],
+              borderRadius: 6,
+            },
+          ],
+        },
+        options: {
+          responsive: true,
+          maintainAspectRatio: false,
+          plugins: {
+            legend: { display: false },
+            title: {
+              display: true,
+              text: "Annual Trades Taken by Grade",
+              color: "#a1a1aa",
+              font: { size: 11 },
+            },
+          },
+          scales: {
+            x: { grid: { display: false }, ticks: { color: "#e4e4e7" } },
+            y: {
+              beginAtZero: true,
+              grid: { color: "#1f1f24" },
+              ticks: { color: "#a1a1aa", stepSize: 1 },
+            },
+          },
+        },
+      },
+    );
+
+    // 6. Annual Grade P&L Chart
+    if (charts.yearlyGradePnl) charts.yearlyGradePnl.destroy();
+    charts.yearlyGradePnl = new Chart(
+      document.getElementById("yearlyGradePnlChart"),
+      {
+        type: "bar",
+        data: {
+          labels: yGradeStats.map((g) => g.grade),
+          datasets: [
+            {
+              data: yGradeStats.map((g) => g.pnl),
+              backgroundColor: yGradeStats.map((g) =>
+                g.pnl >= 0 ? "#10b981" : "#f43f5e",
+              ),
+              borderRadius: 6,
+            },
+          ],
+        },
+        options: {
+          responsive: true,
+          maintainAspectRatio: false,
+          plugins: {
+            legend: { display: false },
+            title: {
+              display: true,
+              text: "Annual P&L by Grade ($)",
+              color: "#a1a1aa",
+              font: { size: 11 },
+            },
+          },
+          scales: {
+            x: { grid: { display: false }, ticks: { color: "#e4e4e7" } },
+            y: {
+              grid: { color: "#1f1f24" },
+              ticks: { color: "#a1a1aa", callback: (v) => "$" + v },
+            },
+          },
+        },
+      },
+    );
   }
 }
 
@@ -1504,7 +1760,9 @@ function openTradeModal(tradeId = null) {
     document.getElementById("tradeDateInput").value = t.date;
     document.getElementById("tradeDirectionInput").value = t.direction;
     document.getElementById("tradePairInput").value = t.pair;
-    document.getElementById("tradeQualityInput").value = t.quality;
+    document.getElementById("tradeQualityInput").value = normalizeGrade(
+      t.quality,
+    );
     document.getElementById("tradeRiskInput").value = t.risk;
     document.getElementById("tradeLotInput").value = t.lot;
     document.getElementById("tradePnlInput").value = t.pnl;
@@ -1784,7 +2042,9 @@ document.addEventListener("DOMContentLoaded", () => {
         .getElementById("tradePairInput")
         .value.trim()
         .toUpperCase(),
-      quality: document.getElementById("tradeQualityInput").value,
+      quality: normalizeGrade(
+        document.getElementById("tradeQualityInput").value,
+      ),
       risk,
       lot: parseFloat(document.getElementById("tradeLotInput").value) || 0,
       pnl,

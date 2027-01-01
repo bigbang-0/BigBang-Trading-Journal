@@ -676,17 +676,76 @@ function renderDashboard() {
     },
   });
 
-  const p1Pct = Math.min(
-    100,
-    Math.max(0, (s.totalPnl / state.settings.phase1Target) * 100),
-  );
-  const p2Pct = Math.min(
-    100,
-    Math.max(0, (s.totalPnl / state.settings.phase2Target) * 100),
-  );
+  const p1Target = state.settings.phase1Target || 3000;
+  const p2Target = state.settings.phase2Target || 4000;
+  const fundedRef = state.settings.maxDrawdown || 4000; // Actual capital at risk (8% of $50k)
+
+  // Waterfall progression: P1 -> P2 -> Funded
+  const p1Earned = Math.max(0, Math.min(s.totalPnl, p1Target));
+  const p1Pct = (p1Earned / p1Target) * 100;
+  const p1Passed = s.totalPnl >= p1Target;
+
+  const p2Pool = Math.max(0, s.totalPnl - p1Target);
+  const p2Earned = Math.min(p2Pool, p2Target);
+  const p2Pct = (p2Earned / p2Target) * 100;
+  const p2Passed = p1Passed && p2Pool >= p2Target;
+
+  const fundedEarned = Math.max(0, s.totalPnl - (p1Target + p2Target));
+  const fundedPct = (fundedEarned / fundedRef) * 100; // Uncapped percentage
+  const fundedBarW = Math.min(100, fundedPct); // Visual bar caps at 100%
+  const fundedMult = fundedEarned / fundedRef; // e.g. 2.00x capital
+
   document.getElementById("propProgressPanel").innerHTML = `
-    <div><div class="flex justify-between text-xs mb-1"><span class="text-zinc-300">Phase 1 Target (${fmtMoney(state.settings.phase1Target)})</span><span class="text-[#FFD700] font-bold">${p1Pct.toFixed(1)}%</span></div><div class="w-full h-2.5 bg-zinc-900 rounded-full overflow-hidden border border-zinc-800"><div class="h-full bg-gradient-to-r from-[#B8860B] to-[#FFD700]" style="width:${p1Pct}%"></div></div></div>
-    <div><div class="flex justify-between text-xs mb-1"><span class="text-zinc-300">Phase 2 Target (${fmtMoney(state.settings.phase2Target)})</span><span class="text-emerald-400 font-bold">${p2Pct.toFixed(1)}%</span></div><div class="w-full h-2.5 bg-zinc-900 rounded-full overflow-hidden border border-zinc-800"><div class="h-full bg-emerald-500" style="width:${p2Pct}%"></div></div></div>
+    <!-- Phase 1 -->
+    <div>
+      <div class="flex justify-between text-xs mb-1">
+        <span class="text-zinc-300">Phase 1 Target (${fmtMoney(p1Target)})</span>
+        <span class="${p1Passed ? "text-emerald-400" : "text-[#FFD700]"} font-bold">${p1Pct.toFixed(1)}%</span>
+      </div>
+      <div class="w-full h-2.5 bg-zinc-900 rounded-full overflow-hidden border border-zinc-800">
+        <div class="h-full ${p1Passed ? "bg-emerald-500" : "bg-gradient-to-r from-[#B8860B] to-[#FFD700]"} transition-all duration-300" style="width:${p1Pct}%"></div>
+      </div>
+      ${
+        p1Passed
+          ? `<p class="text-[10px] text-emerald-400 font-bold uppercase tracking-wider mt-1">✓ PASSED</p>`
+          : `<p class="text-[10px] text-zinc-500 mt-1">${fmtMoney(p1Earned)} / ${fmtMoney(p1Target)}</p>`
+      }
+    </div>
+
+    <!-- Phase 2 -->
+    <div class="${p1Passed ? "" : "opacity-50"}">
+      <div class="flex justify-between text-xs mb-1">
+        <span class="text-zinc-300">Phase 2 Target (${fmtMoney(p2Target)})</span>
+        <span class="text-emerald-400 font-bold">${p2Pct.toFixed(1)}%</span>
+      </div>
+      <div class="w-full h-2.5 bg-zinc-900 rounded-full overflow-hidden border border-zinc-800">
+        <div class="h-full bg-emerald-500 transition-all duration-300" style="width:${p2Pct}%"></div>
+      </div>
+      ${
+        p2Passed
+          ? `<p class="text-[10px] text-emerald-400 font-bold uppercase tracking-wider mt-1">✓ PASSED</p>`
+          : p1Passed
+            ? `<p class="text-[10px] text-zinc-400 mt-1">${fmtMoney(p2Earned)} / ${fmtMoney(p2Target)}</p>`
+            : `<p class="text-[10px] text-zinc-500 mt-1">Locked — Pass Phase 1 first</p>`
+      }
+    </div>
+
+    <!-- Funded Stage -->
+    <div class="${p2Passed ? "" : "opacity-50"}">
+      <div class="flex justify-between text-xs mb-1">
+        <span class="text-zinc-300">Funded Stage (Ref: ${fmtMoney(fundedRef)})</span>
+        <span class="text-[#FFD700] font-bold">${fundedPct.toFixed(1)}%</span>
+      </div>
+      <div class="w-full h-2.5 bg-zinc-900 rounded-full overflow-hidden border border-zinc-800">
+        <div class="h-full bg-gradient-to-r from-[#FFD700] to-emerald-400 transition-all duration-300" style="width:${fundedBarW}%"></div>
+      </div>
+      ${
+        p2Passed
+          ? `<p class="text-[10px] text-[#FFD700] font-semibold mt-1">${fmtMoney(fundedEarned)} earned (${fundedMult.toFixed(2)}x actual capital)</p>`
+          : `<p class="text-[10px] text-zinc-500 mt-1">Locked — Pass Phase 2 first</p>`
+      }
+    </div>
+
     <div class="grid grid-cols-2 gap-2 pt-2 border-t border-zinc-800/80 text-xs">
       <div class="bg-[#09090B] p-2.5 rounded-lg border border-zinc-800"><span class="text-zinc-400 block text-[10px]">Largest Win</span><span class="text-emerald-400 font-bold">${fmtMoney(s.largestWin)}</span></div>
       <div class="bg-[#09090B] p-2.5 rounded-lg border border-zinc-800"><span class="text-zinc-400 block text-[10px]">Largest Loss</span><span class="text-rose-400 font-bold">${fmtMoney(s.largestLoss)}</span></div>

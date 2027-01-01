@@ -153,6 +153,7 @@ function loadState() {
     const parsed = JSON.parse(raw);
     if (!Array.isArray(parsed.years) || parsed.years.length === 0)
       parsed.years = [2025, 2026, 2027];
+    if (!parsed.trades || Array.isArray(parsed.trades)) parsed.trades = {};
     return parsed;
   } catch {
     return structuredClone(DEFAULT_DATA);
@@ -172,6 +173,15 @@ function getMonthTrades(
   month = state.selectedMonth,
 ) {
   return state.trades[getMonthKey(year, month)] || [];
+}
+
+function parseTradeDay(dateStr) {
+  if (!dateStr) return null;
+  const s = String(dateStr).trim();
+  // Supports "YYYY-MM-DD" or "4th", "7th", "12"
+  if (/^\d{4}-\d{2}-\d{2}/.test(s)) return parseInt(s.slice(8, 10), 10);
+  const m = s.match(/\d+/);
+  return m ? parseInt(m[0], 10) : null;
 }
 
 function fmtMoney(val, showPlus = false) {
@@ -333,7 +343,6 @@ function switchMarginLabMode(mode) {
   lucide.createIcons();
 }
 
-// MT5 / PROP FIRM CALCULATOR (Matches screenshot layout & logic)
 function floorToStep(val, step) {
   if (step <= 0) return val;
   return Math.floor(val / step + 1e-9) * step;
@@ -363,16 +372,13 @@ function calcMt5Lab() {
 
   document.getElementById("mt5SlPctLabel").textContent = `${slPct.toFixed(2)}%`;
 
-  // Stop movement & stop price
   const stopMove = entry * (slPct / 100);
   const stopPrice =
     mt5Direction === "LONG" ? entry - stopMove : entry + stopMove;
 
-  // Risk-based lot size
   const lossPerLot = stopMove * contractSize;
   const rawRiskLots = lossPerLot > 0 ? riskUsd / lossPerLot : 0;
 
-  // Margin cap calculation
   const allowedMargin = equity * (maxMarginPct / 100);
   const availableMargin = Math.max(0, allowedMargin - existingMargin);
   const marginPerLot = (entry * contractSize) / leverage;
@@ -454,7 +460,6 @@ function calcMt5Lab() {
   lastMt5SummaryText = `BigBang Margin Lab (MT5 BTC ${mt5Direction})\nEntry: ${fmtMoney(entry)} | SL: ${fmtMoney(stopPrice)} (${slPct.toFixed(2)}%)\nLot Size: ${finalLots.toFixed(decimals)} lots | Leverage: 1:${leverage}\nPlanned Risk: ${fmtMoney(plannedRisk)} | Margin After Trade: $${Math.round(totalMarginAfter).toLocaleString()} (${marginUsagePct.toFixed(1)}%)`;
 }
 
-// CRYPTO EXCHANGE CALCULATOR
 function calcMarginLab() {
   const balance = parseFloat(document.getElementById("mlBalance").value) || 0;
   const riskPct = parseFloat(document.getElementById("mlRiskPct").value) || 0;
@@ -676,20 +681,28 @@ function renderDashboard() {
     },
   });
 
+  // --- Cumulative Waterfall Prop Firm Progress (carries over across months) ---
   const p1Target = state.settings.phase1Target || 3000;
   const p2Target = state.settings.phase2Target || 4000;
-  const fundedRef = state.settings.maxDrawdown || 4000; // Actual capital at risk (8% of $50k)
+  const fundedRef = state.settings.maxDrawdown || 4000;
 
-  // Sum P&L of ALL trades up to and including the currently selected year/month
-  const selectedKey = `${state.selectedYear}-${String(state.selectedMonth + 1).padStart(2, "0")}`;
-  const cumulativePnl = (state.trades || [])
-    .filter((t) => {
-      if (!t.date) return false;
-      return t.date.slice(0, 7) <= selectedKey; // "YYYY-MM" string comparison
-    })
-    .reduce((sum, t) => sum + (parseFloat(t.pnl) || 0), 0);
+  let cumulativePnl = 0;
+  Object.entries(state.trades || {}).forEach(([key, monthTrades]) => {
+    const parts = key.split("-");
+    if (parts.length !== 2 || !Array.isArray(monthTrades)) return;
+    const y = Number(parts[0]);
+    const m = Number(parts[1]);
+    if (
+      y < state.selectedYear ||
+      (y === state.selectedYear && m <= state.selectedMonth)
+    ) {
+      cumulativePnl += monthTrades.reduce(
+        (sum, t) => sum + (parseFloat(t.pnl) || 0),
+        0,
+      );
+    }
+  });
 
-  // Waterfall progression using cumulativePnl: P1 -> P2 -> Funded
   const p1Earned = Math.max(0, Math.min(cumulativePnl, p1Target));
   const p1Pct = (p1Earned / p1Target) * 100;
   const p1Passed = cumulativePnl >= p1Target;
@@ -700,12 +713,12 @@ function renderDashboard() {
   const p2Passed = p1Passed && p2Pool >= p2Target;
 
   const fundedEarned = Math.max(0, cumulativePnl - (p1Target + p2Target));
-  const fundedPct = (fundedEarned / fundedRef) * 100; // Uncapped percentage
-  const fundedBarW = Math.min(100, fundedPct); // Visual bar caps at 100%
-  const fundedMult = fundedEarned / fundedRef; // e.g. 2.00x capital
+  const fundedPct = (fundedEarned / fundedRef) * 100;
+  const fundedBarW = Math.min(100, fundedPct);
+  const fundedMult = fundedEarned / fundedRef;
 
-  document.getElementById("propProgressPanel").innerHTML = `
-    <!-- Phase 1 -->
+  const propPanel = document.getElementById("propProgressPanel");
+  propPanel.innerHTML = `
     <div>
       <div class="flex justify-between text-xs mb-1">
         <span class="text-zinc-300">Phase 1 Target (${fmtMoney(p1Target)})</span>
@@ -721,7 +734,6 @@ function renderDashboard() {
       }
     </div>
 
-    <!-- Phase 2 -->
     <div class="${p1Passed ? "" : "opacity-50"}">
       <div class="flex justify-between text-xs mb-1">
         <span class="text-zinc-300">Phase 2 Target (${fmtMoney(p2Target)})</span>
@@ -739,7 +751,6 @@ function renderDashboard() {
       }
     </div>
 
-    <!-- Funded Stage -->
     <div class="${p2Passed ? "" : "opacity-50"}">
       <div class="flex justify-between text-xs mb-1">
         <span class="text-zinc-300">Funded Stage (Ref: ${fmtMoney(fundedRef)})</span>
@@ -765,142 +776,132 @@ function renderDashboard() {
 
   // --- GFT-Style Extra Insights & Monthly P&L Calendar ---
   let extraEl = document.getElementById("gftExtrasSection");
-  if (!extraEl) {
+  if (!extraEl && propPanel) {
     extraEl = document.createElement("div");
     extraEl.id = "gftExtrasSection";
     extraEl.className = "mt-6 space-y-6";
-    const propCard =
-      document.getElementById("propProgressPanel").closest(".grid") ||
-      document.getElementById("propProgressPanel").parentElement.parentElement;
-    propCard.parentElement.insertBefore(extraEl, propCard.nextSibling);
-  }
-
-  // 1. Best & Worst Month for the selected year
-  const yearTrades = (state.trades || []).filter(
-    (t) => t.date && t.date.startsWith(`${state.selectedYear}-`),
-  );
-  const byMonth = {};
-  yearTrades.forEach((t) => {
-    const mIdx = parseInt(t.date.slice(5, 7), 10) - 1;
-    if (!byMonth[mIdx]) byMonth[mIdx] = { pnl: 0, count: 0, wins: 0 };
-    const p = parseFloat(t.pnl) || 0;
-    byMonth[mIdx].pnl += p;
-    byMonth[mIdx].count += 1;
-    if (p > 0) byMonth[mIdx].wins += 1;
-  });
-  const monthEntries = Object.entries(byMonth).map(([m, d]) => ({
-    month: parseInt(m, 10),
-    ...d,
-  }));
-  const bestMonth = monthEntries.length
-    ? monthEntries.reduce((a, b) => (b.pnl > a.pnl ? b : a))
-    : null;
-  const worstMonth = monthEntries.length
-    ? monthEntries.reduce((a, b) => (b.pnl < a.pnl ? b : a))
-    : null;
-
-  // 2. Longest Win & Loss Streaks (across selected month's trades)
-  const monthTradesSorted = (state.trades || [])
-    .filter((t) => t.date && t.date.startsWith(selectedKey))
-    .sort((a, b) => a.date.localeCompare(b.date));
-
-  let maxWinStreak = 0,
-    maxLossStreak = 0,
-    curWin = 0,
-    curLoss = 0;
-  monthTradesSorted.forEach((t) => {
-    const p = parseFloat(t.pnl) || 0;
-    if (p > 0) {
-      curWin++;
-      curLoss = 0;
-      maxWinStreak = Math.max(maxWinStreak, curWin);
-    } else if (p < 0) {
-      curLoss++;
-      curWin = 0;
-      maxLossStreak = Math.max(maxLossStreak, curLoss);
+    const propCard = propPanel.closest(".grid") || propPanel.parentElement;
+    if (propCard && propCard.parentElement) {
+      propCard.parentElement.insertBefore(extraEl, propCard.nextSibling);
     }
-  });
-
-  // 3. Daily P&L map for the Calendar Grid
-  const byDay = {};
-  monthTradesSorted.forEach((t) => {
-    const d = parseInt(t.date.slice(8, 10), 10);
-    if (!byDay[d]) byDay[d] = { pnl: 0, count: 0 };
-    byDay[d].pnl += parseFloat(t.pnl) || 0;
-    byDay[d].count += 1;
-  });
-  const tradingDays = Object.keys(byDay).length;
-  const winDays = Object.values(byDay).filter((d) => d.pnl > 0).length;
-  const dayWinRate = tradingDays
-    ? ((winDays / tradingDays) * 100).toFixed(1)
-    : "0.0";
-
-  // Build Calendar Cells
-  const firstDayOfWeek =
-    (new Date(state.selectedYear, state.selectedMonth, 1).getDay() + 6) % 7; // Mon=0..Sun=6
-  const daysInMonth = new Date(
-    state.selectedYear,
-    state.selectedMonth + 1,
-    0,
-  ).getDate();
-  let calCells = "";
-  for (let i = 0; i < firstDayOfWeek; i++) {
-    calCells += `<div class="h-16 rounded-lg bg-[#09090B]/40 border border-zinc-900"></div>`;
-  }
-  for (let d = 1; d <= daysInMonth; d++) {
-    const info = byDay[d];
-    const boxCls = !info
-      ? "bg-[#09090B] border-zinc-800/80 text-zinc-500"
-      : info.pnl > 0
-        ? "bg-emerald-950/50 border-emerald-500/40 text-emerald-400"
-        : info.pnl < 0
-          ? "bg-rose-950/50 border-rose-500/40 text-rose-400"
-          : "bg-zinc-900 border-zinc-700 text-zinc-300";
-    calCells += `
-      <div class="h-16 p-1.5 rounded-lg border ${boxCls} flex flex-col justify-between">
-        <span class="text-[10px] opacity-75">${String(d).padStart(2, "0")}</span>
-        ${info ? `<div class="text-right leading-tight"><div class="text-[11px] font-bold">${info.pnl >= 0 ? "+" : ""}${fmtMoney(info.pnl)}</div><div class="text-[9px] text-zinc-400">${info.count} trade${info.count > 1 ? "s" : ""}</div></div>` : ""}
-      </div>`;
   }
 
-  extraEl.innerHTML = `
-    <div class="grid grid-cols-2 lg:grid-cols-4 gap-3">
-      <div class="bg-[#121215] border border-zinc-800 rounded-xl p-4">
-        <span class="text-[11px] text-zinc-400 uppercase tracking-wider">Best Month (${state.selectedYear})</span>
-        <div class="text-lg font-bold text-emerald-400 mt-1">${bestMonth ? fmtMoney(bestMonth.pnl) : "$0.00"}</div>
-        <div class="text-[11px] text-zinc-500 mt-0.5">${bestMonth ? `${FULL_MONTHS[bestMonth.month]} • ${bestMonth.count} trades` : "No trades yet"}</div>
-      </div>
-      <div class="bg-[#121215] border border-zinc-800 rounded-xl p-4">
-        <span class="text-[11px] text-zinc-400 uppercase tracking-wider">Worst Month (${state.selectedYear})</span>
-        <div class="text-lg font-bold text-rose-400 mt-1">${worstMonth ? fmtMoney(worstMonth.pnl) : "$0.00"}</div>
-        <div class="text-[11px] text-zinc-500 mt-0.5">${worstMonth ? `${FULL_MONTHS[worstMonth.month]} • ${worstMonth.count} trades` : "No trades yet"}</div>
-      </div>
-      <div class="bg-[#121215] border border-zinc-800 rounded-xl p-4">
-        <span class="text-[11px] text-zinc-400 uppercase tracking-wider">Max Win / Loss Streak</span>
-        <div class="text-lg font-bold mt-1"><span class="text-emerald-400">${maxWinStreak}W</span> <span class="text-zinc-600">/</span> <span class="text-rose-400">${maxLossStreak}L</span></div>
-        <div class="text-[11px] text-zinc-500 mt-0.5">${FULL_MONTHS[state.selectedMonth]} consecutive trades</div>
-      </div>
-      <div class="bg-[#121215] border border-zinc-800 rounded-xl p-4">
-        <span class="text-[11px] text-zinc-400 uppercase tracking-wider">Profitable Days</span>
-        <div class="text-lg font-bold text-[#FFD700] mt-1">${dayWinRate}%</div>
-        <div class="text-[11px] text-zinc-500 mt-0.5">${winDays} win day${winDays === 1 ? "" : "s"} of ${tradingDays} trading day${tradingDays === 1 ? "" : "s"}</div>
-      </div>
-    </div>
+  if (extraEl) {
+    const monthEntries = [];
+    for (let mIdx = 0; mIdx < 12; mIdx++) {
+      const mTrades = getMonthTrades(state.selectedYear, mIdx);
+      if (mTrades.length > 0) {
+        const pnl = mTrades.reduce(
+          (sum, t) => sum + (parseFloat(t.pnl) || 0),
+          0,
+        );
+        monthEntries.push({ month: mIdx, pnl, count: mTrades.length });
+      }
+    }
+    const bestMonth = monthEntries.length
+      ? monthEntries.reduce((a, b) => (b.pnl > a.pnl ? b : a))
+      : null;
+    const worstMonth = monthEntries.length
+      ? monthEntries.reduce((a, b) => (b.pnl < a.pnl ? b : a))
+      : null;
 
-    <div class="bg-[#121215] border border-zinc-800 rounded-xl p-4">
-      <div class="flex items-center justify-between mb-3">
-        <div>
-          <h3 class="text-sm font-bold text-white">${FULL_MONTHS[state.selectedMonth]} ${state.selectedYear} Trading Calendar</h3>
-          <p class="text-[11px] text-zinc-400">Daily P&L and execution count</p>
+    let maxWinStreak = 0,
+      maxLossStreak = 0,
+      curWin = 0,
+      curLoss = 0;
+    trades.forEach((t) => {
+      const p = parseFloat(t.pnl) || 0;
+      if (p > 0) {
+        curWin++;
+        curLoss = 0;
+        maxWinStreak = Math.max(maxWinStreak, curWin);
+      } else if (p < 0) {
+        curLoss++;
+        curWin = 0;
+        maxLossStreak = Math.max(maxLossStreak, curLoss);
+      }
+    });
+
+    const byDay = {};
+    trades.forEach((t) => {
+      const d = parseTradeDay(t.date);
+      if (!d || d < 1 || d > 31) return;
+      if (!byDay[d]) byDay[d] = { pnl: 0, count: 0 };
+      byDay[d].pnl += parseFloat(t.pnl) || 0;
+      byDay[d].count += 1;
+    });
+    const tradingDays = Object.keys(byDay).length;
+    const winDays = Object.values(byDay).filter((d) => d.pnl > 0).length;
+    const dayWinRate = tradingDays
+      ? ((winDays / tradingDays) * 100).toFixed(1)
+      : "0.0";
+
+    const firstDayOfWeek =
+      (new Date(state.selectedYear, state.selectedMonth, 1).getDay() + 6) % 7;
+    const daysInMonth = new Date(
+      state.selectedYear,
+      state.selectedMonth + 1,
+      0,
+    ).getDate();
+    let calCells = "";
+    for (let i = 0; i < firstDayOfWeek; i++) {
+      calCells += `<div class="h-16 rounded-lg bg-[#09090B]/40 border border-zinc-900"></div>`;
+    }
+    for (let d = 1; d <= daysInMonth; d++) {
+      const info = byDay[d];
+      const boxCls = !info
+        ? "bg-[#09090B] border-zinc-800/80 text-zinc-500"
+        : info.pnl > 0
+          ? "bg-emerald-950/50 border-emerald-500/40 text-emerald-400"
+          : info.pnl < 0
+            ? "bg-rose-950/50 border-rose-500/40 text-rose-400"
+            : "bg-zinc-900 border-zinc-700 text-zinc-300";
+      calCells += `
+        <div class="h-16 p-1.5 rounded-lg border ${boxCls} flex flex-col justify-between">
+          <span class="text-[10px] opacity-75">${String(d).padStart(2, "0")}</span>
+          ${info ? `<div class="text-right leading-tight"><div class="text-[11px] font-bold">${fmtMoney(info.pnl, true)}</div><div class="text-[9px] text-zinc-400">${info.count} trade${info.count > 1 ? "s" : ""}</div></div>` : ""}
+        </div>`;
+    }
+
+    extraEl.innerHTML = `
+      <div class="grid grid-cols-2 lg:grid-cols-4 gap-3">
+        <div class="bg-[#121216] border border-zinc-800/80 rounded-xl p-4">
+          <span class="text-[11px] text-zinc-400 uppercase tracking-wider">Best Month (${state.selectedYear})</span>
+          <div class="text-lg font-bold text-emerald-400 mt-1">${bestMonth ? fmtMoney(bestMonth.pnl, true) : "$0.00"}</div>
+          <div class="text-[11px] text-zinc-500 mt-0.5">${bestMonth ? `${FULL_MONTHS[bestMonth.month]} • ${bestMonth.count} trades` : "No trades yet"}</div>
         </div>
-        <span class="text-[11px] px-2.5 py-1 rounded-full bg-zinc-900 border border-zinc-800 text-zinc-300">${tradingDays} Trading Days</span>
+        <div class="bg-[#121216] border border-zinc-800/80 rounded-xl p-4">
+          <span class="text-[11px] text-zinc-400 uppercase tracking-wider">Worst Month (${state.selectedYear})</span>
+          <div class="text-lg font-bold text-rose-400 mt-1">${worstMonth ? fmtMoney(worstMonth.pnl, true) : "$0.00"}</div>
+          <div class="text-[11px] text-zinc-500 mt-0.5">${worstMonth ? `${FULL_MONTHS[worstMonth.month]} • ${worstMonth.count} trades` : "No trades yet"}</div>
+        </div>
+        <div class="bg-[#121216] border border-zinc-800/80 rounded-xl p-4">
+          <span class="text-[11px] text-zinc-400 uppercase tracking-wider">Max Win / Loss Streak</span>
+          <div class="text-lg font-bold mt-1"><span class="text-emerald-400">${maxWinStreak}W</span> <span class="text-zinc-600">/</span> <span class="text-rose-400">${maxLossStreak}L</span></div>
+          <div class="text-[11px] text-zinc-500 mt-0.5">${FULL_MONTHS[state.selectedMonth]} consecutive trades</div>
+        </div>
+        <div class="bg-[#121216] border border-zinc-800/80 rounded-xl p-4">
+          <span class="text-[11px] text-zinc-400 uppercase tracking-wider">Profitable Days</span>
+          <div class="text-lg font-bold text-[#FFD700] mt-1">${dayWinRate}%</div>
+          <div class="text-[11px] text-zinc-500 mt-0.5">${winDays} win day${winDays === 1 ? "" : "s"} of ${tradingDays} trading day${tradingDays === 1 ? "" : "s"}</div>
+        </div>
       </div>
-      <div class="grid grid-cols-7 gap-1.5 text-center text-[10px] text-zinc-500 uppercase mb-1.5">
-        <div>Mon</div><div>Tue</div><div>Wed</div><div>Thu</div><div>Fri</div><div>Sat</div><div>Sun</div>
+
+      <div class="bg-[#121216] border border-zinc-800/80 rounded-xl p-4">
+        <div class="flex items-center justify-between mb-3">
+          <div>
+            <h3 class="text-sm font-bold text-white">${FULL_MONTHS[state.selectedMonth]} ${state.selectedYear} Trading Calendar</h3>
+            <p class="text-[11px] text-zinc-400">Daily P&L and execution count</p>
+          </div>
+          <span class="text-[11px] px-2.5 py-1 rounded-full bg-zinc-900 border border-zinc-800 text-zinc-300">${tradingDays} Trading Days</span>
+        </div>
+        <div class="grid grid-cols-7 gap-1.5 text-center text-[10px] text-zinc-500 uppercase mb-1.5">
+          <div>Mon</div><div>Tue</div><div>Wed</div><div>Thu</div><div>Fri</div><div>Sat</div><div>Sun</div>
+        </div>
+        <div class="grid grid-cols-7 gap-1.5">${calCells}</div>
       </div>
-      <div class="grid grid-cols-7 gap-1.5">${calCells}</div>
-    </div>
-  `;
+    `;
+  }
 
   const groupBy = (key) => {
     const map = {};
@@ -1279,12 +1280,10 @@ document.addEventListener("DOMContentLoaded", () => {
     document.getElementById("newYearInput").value = "";
   });
 
-  // Margin Lab Mode Switch
   document
     .getElementById("mlPlatformSelect")
     .addEventListener("change", (e) => switchMarginLabMode(e.target.value));
 
-  // MT5 Lab Listeners
   [
     "mt5StartSize",
     "mt5Equity",
@@ -1359,7 +1358,6 @@ document.addEventListener("DOMContentLoaded", () => {
     }
   });
 
-  // Exchange Lab Listeners
   [
     "mlBalance",
     "mlRiskPct",
@@ -1394,7 +1392,6 @@ document.addEventListener("DOMContentLoaded", () => {
     showToast("Synced with account balance");
   });
 
-  // Trade Modals & Filters
   document
     .getElementById("openNewTradeBtn")
     .addEventListener("click", () => openTradeModal());
